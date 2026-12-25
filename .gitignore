@@ -47,6 +47,5 @@ app.*.map.json
 # Widget Preview related
 .widget_preview/
 
-# Personal books and installable builds
-/sample_books/
+# Installable builds
 *.apk

@@ -17,15 +17,6 @@ flutter clean                # frees about 1 GB of build files
 swift tool/generate_app_icons.swift # regenerate app icon assets from assets/icon.png
 ```
 
-Double-click `open-emulator-2026-12-25.command` to start the emulator with the
-app on it. For tablet testing, double-click
-`open-samsung-tablet-2026-12-25.command` to start a virtual Galaxy Tab S7+
-(2800 × 1752, Android 13); `stop-samsung-tablet-2026-12-25.command` turns off
-only the tablet. The phone and tablet can run at the same time.
-
-Before unplugging the drive, double-click `stop-emulator-2026-12-25.command` to
-turn off both emulators and the build tools, then eject the drive in Finder.
-
 `tool/make_test_pdfs.py` and `tool/make_test_comics.py` create the PDFs and
 comics in `test/fixtures`.
 
