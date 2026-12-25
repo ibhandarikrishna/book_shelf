@@ -58,6 +58,8 @@ func writeIcon(size: Int, to destination: URL) throws {
   ])
 }
 
+try writeIcon(size: 512, to: root.appendingPathComponent("assets/book_shelf_icon.png"))
+
 let iosSizes: [(String, Int)] = [
   ("Icon-App-20x20@1x.png", 20),
   ("Icon-App-20x20@2x.png", 40),
@@ -108,5 +110,19 @@ for (folder, size) in androidSizes {
   try writeIcon(
     size: size,
     to: root.appendingPathComponent("android/app/src/main/res/\(folder)/ic_launcher.png")
+  )
+}
+
+let androidAdaptiveSizes: [(String, Int)] = [
+  ("mipmap-mdpi", 108),
+  ("mipmap-hdpi", 162),
+  ("mipmap-xhdpi", 216),
+  ("mipmap-xxhdpi", 324),
+  ("mipmap-xxxhdpi", 432),
+]
+for (folder, size) in androidAdaptiveSizes {
+  try writeIcon(
+    size: size,
+    to: root.appendingPathComponent("android/app/src/main/res/\(folder)/ic_launcher_background.png")
   )
 }

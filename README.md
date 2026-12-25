@@ -14,7 +14,7 @@ flutter test                 # run all tests
 flutter run                  # run on a connected phone
 flutter build apk --release --target-platform android-arm64
 flutter clean                # frees about 1 GB of build files
-swift tool/generate_app_icons.swift # regenerate platform icons from assets/icon.png
+swift tool/generate_app_icons.swift # regenerate app icon assets from assets/icon.png
 ```
 
 `tool/make_test_pdfs.py` creates the PDFs in `test/fixtures`.
@@ -22,9 +22,11 @@ swift tool/generate_app_icons.swift # regenerate platform icons from assets/icon
 ## GitHub APK builds
 
 Every push to `main` runs the tests, builds an Android arm64 release APK, and
-publishes it as the rolling `latest` prerelease. The APK is also available as a
-workflow artifact. Configure these repository Actions secrets before the first
-build:
+uploads the APK as a workflow artifact. With all four signing secrets set, the
+workflow signs the APK with that key and publishes it as the rolling `latest`
+prerelease. Without them, the workflow uploads a debug-signed APK instead and
+skips publishing the rolling release. Configure these repository Actions
+secrets to publish signed releases:
 
 - `ANDROID_KEYSTORE_BASE64`
 - `ANDROID_KEYSTORE_PASSWORD`

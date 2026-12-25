@@ -320,11 +320,14 @@ class _ShelfScreenState extends State<ShelfScreen> {
               ),
             ),
             const SizedBox(width: 8),
-            Image.asset(
-              'assets/book_shelf_icon.png',
-              width: 92,
-              height: 92,
-              excludeFromSemantics: true,
+            ClipOval(
+              child: Image.asset(
+                'assets/book_shelf_icon.png',
+                width: 92,
+                height: 92,
+                fit: BoxFit.cover,
+                excludeFromSemantics: true,
+              ),
             ),
           ],
         ),
