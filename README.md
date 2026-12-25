@@ -26,7 +26,7 @@ uploads the APK as a workflow artifact. With all four signing secrets set, the
 workflow signs the APK with that key and publishes it as the rolling `latest`
 prerelease. Without them, the workflow uploads a debug-signed APK instead and
 skips publishing the rolling release. Configure these repository Actions
-secrets to publish signed releases:
+secrets to publish signed releases. The APK file is named `book_shelf.apk`.
 
 - `ANDROID_KEYSTORE_BASE64`
 - `ANDROID_KEYSTORE_PASSWORD`
