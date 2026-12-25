@@ -50,6 +50,3 @@ app.*.map.json
 # Personal books and installable builds
 /sample_books/
 *.apk
-
-
-.claude
