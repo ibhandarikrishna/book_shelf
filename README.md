@@ -17,6 +17,11 @@ flutter clean                # frees about 1 GB of build files
 swift tool/generate_app_icons.swift # regenerate app icon assets from assets/icon.png
 ```
 
+Double-click `open-emulator-2026-12-25.command` to start the emulator with the
+app on it. Before unplugging the drive, double-click
+`stop-emulator-2026-12-25.command` to turn off the emulator and build tools,
+then eject the drive in Finder.
+
 `tool/make_test_pdfs.py` creates the PDFs in `test/fixtures`.
 
 ## GitHub APK builds

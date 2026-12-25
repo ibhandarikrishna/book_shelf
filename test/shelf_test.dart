@@ -4,6 +4,7 @@ import 'package:book_shelf/audio/narrator.dart';
 import 'package:book_shelf/audio/speech.dart';
 import 'package:book_shelf/data/library.dart';
 import 'package:book_shelf/data/store.dart';
+import 'package:book_shelf/ui/bookcase.dart';
 import 'package:book_shelf/ui/shelf.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -180,6 +181,116 @@ void main() {
     );
     expect(find.text('Study'), findsOneWidget);
     expect(find.text('Math'), findsOneWidget);
+  });
+
+  test('arranges every book once, in order, within the shelf width', () {
+    for (final count in [1, 2, 5, 6, 40]) {
+      final books = [
+        for (var id = 1; id <= count; id++)
+          Book({
+            'id': id,
+            'title': 'Book $id',
+            'file': '',
+            'cover': '',
+            'pages': id * 97 % 900,
+            'last_page': 1,
+            'audio_page': 1,
+            'audio_sentence': 0,
+            'speed': 1,
+            'added': 0,
+            'folder_id': 1,
+          }),
+      ];
+      for (final width in [100.0, 272.0, 344.0, 852.0]) {
+        for (final scale in [1.0, 1.5, 2.0]) {
+          for (var folder = 1; folder <= 6; folder++) {
+            final rows = arrangeShelves(
+              books,
+              width,
+              ShelfLook.of(folder),
+              scale: scale,
+            );
+            final shown = [
+              for (final piece in rows.expand((row) => row).expand((g) => g))
+                ...switch (piece) {
+                  FacePiece(:final book) => [book.id],
+                  SpinePiece(:final book) => [book.id],
+                  StackPiece(:final books) => books.map((book) => book.id),
+                  DecorPiece() => <int>[],
+                },
+            ];
+            final reason = '$count books, width $width, scale $scale';
+            expect(shown, books.map((book) => book.id), reason: reason);
+            for (final row in rows) {
+              final used = row
+                  .expand((group) => group)
+                  .fold(0.0, (sum, piece) => sum + piece.width);
+              expect(used, lessThanOrEqualTo(width), reason: reason);
+            }
+          }
+        }
+      }
+    }
+  });
+
+  testWidgets('spine books and the category list lead to book options', (
+    tester,
+  ) async {
+    final setup = await tester.runAsync(
+      () async => (
+        folder: await Directory.systemTemp.createTemp('book_shelf_test'),
+        store: await Store.open(
+          inMemoryDatabasePath,
+          factory: databaseFactoryFfiNoIsolate,
+        ),
+      ),
+    );
+    if (setup == null) throw StateError('Unable to prepare shelf test data.');
+    final (:folder, :store) = setup;
+    addTearDown(() async {
+      await tester.runAsync(() async {
+        await store.close();
+        await folder.delete(recursive: true);
+      });
+    });
+    await tester.runAsync(() async {
+      for (final title in ['Atlas', 'Biology']) {
+        await store.addBook(
+          title: title,
+          file: 'book.pdf',
+          cover: 'missing-cover.png',
+          pages: 40,
+          chapters: const [],
+        );
+      }
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ShelfScreen(
+          library: Library(store, folder),
+          narrator: Narrator(_SilentSpeech()),
+        ),
+      ),
+    );
+    await settle(tester);
+
+    // the newest book faces out, so the older one shows its spine
+    await tester.longPress(find.text('Atlas'), warnIfMissed: false);
+    await settle(tester);
+    expect(find.text('Remove from shelf'), findsOneWidget);
+    await tester.tapAt(const Offset(20, 20));
+    await settle(tester);
+
+    await tester.tap(find.text('Unsorted'));
+    await settle(tester);
+    expect(find.widgetWithText(ListTile, 'Atlas'), findsOneWidget);
+    expect(find.widgetWithText(ListTile, 'Biology'), findsOneWidget);
+    await tester.tap(find.byTooltip('Rename category'));
+    await settle(tester);
+    await tester.enterText(find.byType(TextField).last, 'Study');
+    await tester.tap(find.text('Save'));
+    await settle(tester);
+    expect(find.widgetWithText(ListTile, 'Study'), findsOneWidget);
   });
 
   test('upgrades existing books into the Unsorted folder', () async {

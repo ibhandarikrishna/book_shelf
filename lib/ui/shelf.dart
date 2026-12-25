@@ -1,14 +1,15 @@
-import 'dart:io';
-
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pdfrx/pdfrx.dart';
 
 import '../audio/narrator.dart';
 import '../data/library.dart';
 import '../data/store.dart';
+import 'bookcase.dart';
 import 'dialogs.dart';
 import 'reader.dart';
+import 'shelf_decor.dart';
 
 class ShelfScreen extends StatefulWidget {
   const ShelfScreen({super.key, required this.library, required this.narrator});
@@ -231,596 +232,400 @@ class _ShelfScreenState extends State<ShelfScreen> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final books = _books;
-    final folders = _folders;
-    return Scaffold(
-      floatingActionButton: books?.isNotEmpty == true || _search.isNotEmpty
-          ? FloatingActionButton.extended(
-              onPressed: _busy == null ? _add : null,
-              icon: const Icon(Icons.add_rounded),
-              label: const Text('Add PDFs'),
-            )
-          : null,
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1120),
-            child: CustomScrollView(
-              slivers: [
-                SliverToBoxAdapter(child: _header()),
-                SliverToBoxAdapter(child: _searchField()),
-                if (_busy case final busy?)
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(24, 4, 24, 12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            busy,
-                            style: Theme.of(context).textTheme.labelLarge,
-                          ),
-                          const SizedBox(height: 8),
-                          const LinearProgressIndicator(),
-                        ],
-                      ),
+  /// Every book in one category as a plain list, with full titles.
+  Future<void> _showFolder(ShelfFolder folder) => showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (context) => ListenableBuilder(
+      listenable: _library.store,
+      builder: (context, _) => FutureBuilder(
+        future: (
+          _library.store.folders(),
+          _library.store.books(sort: _sort, search: _search),
+        ).wait,
+        builder: (context, snapshot) {
+          final data = snapshot.data;
+          final name =
+              data?.$1.where((f) => f.id == folder.id).firstOrNull?.name ??
+              folder.name;
+          final books = [
+            ...?data?.$2.where((book) => book.folderId == folder.id),
+          ];
+          return DraggableScrollableSheet(
+            expand: false,
+            initialChildSize: 0.6,
+            maxChildSize: 0.92,
+            builder: (context, controller) => ListView.builder(
+              controller: controller,
+              itemCount: books.length + 1,
+              itemBuilder: (context, index) {
+                if (index == 0) {
+                  return ListTile(
+                    title: Text(name),
+                    titleTextStyle: Theme.of(context).textTheme.titleLarge,
+                    trailing: IconButton(
+                      tooltip: 'Rename category',
+                      icon: const Icon(Icons.edit_outlined),
+                      onPressed: () => _renameFolder(folder.id, name),
                     ),
+                  );
+                }
+                final book = books[index - 1];
+                return ListTile(
+                  leading: SizedBox(
+                    width: 36,
+                    height: 50,
+                    child: BookCover(_library.coverOf(book), pixels: 120),
                   ),
-                if (books == null || folders == null)
-                  const SliverFillRemaining(
-                    hasScrollBody: false,
-                    child: Center(child: CircularProgressIndicator()),
-                  )
-                else if (books.isEmpty)
-                  SliverToBoxAdapter(child: _emptyLibrary())
-                else ...[
-                  SliverToBoxAdapter(child: _sectionHeading(books.length)),
-                  if (_search.isEmpty)
-                    if (books.where((book) => book.opened != null).firstOrNull
-                        case final recent?)
-                      SliverToBoxAdapter(child: _continueReading(recent)),
-                  for (final folder in folders)
-                    if (books
-                            .where((book) => book.folderId == folder.id)
-                            .toList()
-                        case final folderBooks when folderBooks.isNotEmpty)
-                      ..._folderSlivers(folder, folderBooks),
-                  const SliverToBoxAdapter(child: SizedBox(height: 88)),
-                ],
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _header() => Padding(
-    padding: const EdgeInsets.fromLTRB(24, 20, 18, 8),
-    child: Column(
-      children: [
-        Align(
-          alignment: AlignmentDirectional.centerEnd,
-          child: PopupMenuButton<ShelfSort>(
-            tooltip: 'Sort books',
-            initialValue: _sort,
-            onSelected: (sort) {
-              setState(() => _sort = sort);
-              _load();
-            },
-            itemBuilder: (_) => const [
-              PopupMenuItem(
-                value: ShelfSort.recent,
-                child: Text('Recently read'),
-              ),
-              PopupMenuItem(value: ShelfSort.title, child: Text('Title')),
-              PopupMenuItem(value: ShelfSort.added, child: Text('Date added')),
-            ],
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Icon(
-                  Icons.tune_rounded,
-                  color: Theme.of(context).colorScheme.onSurface,
-                ),
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(height: 4),
-        Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Your reading nook',
-                    style: Theme.of(context).textTheme.headlineMedium
-                        ?.copyWith(fontSize: 32),
+                  title: Text(book.title),
+                  subtitle: Text(progressText(book)),
+                  trailing: IconButton(
+                    tooltip: 'Options for ${book.title}',
+                    icon: const Icon(Icons.more_horiz_rounded),
+                    onPressed: () => _menu(book),
                   ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'A place for the books you love.',
-                    maxLines: 2,
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
+                  onTap: () {
+                    Navigator.pop(context);
+                    _open(book);
+                  },
+                );
+              },
             ),
-            const SizedBox(width: 8),
-            ClipOval(
-              child: Image.asset(
-                'assets/book_shelf_icon.png',
-                width: 92,
-                height: 92,
-                fit: BoxFit.cover,
-                excludeFromSemantics: true,
-              ),
-            ),
-          ],
-        ),
-      ],
-    ),
-  );
-
-  Widget _searchField() => Padding(
-    padding: const EdgeInsets.fromLTRB(24, 12, 24, 16),
-    child: TextField(
-      controller: _searchController,
-      textInputAction: TextInputAction.search,
-      decoration: InputDecoration(
-        hintText: 'Search your books',
-        prefixIcon: const Icon(Icons.search_rounded),
-        suffixIcon: _search.isEmpty
-            ? null
-            : IconButton(
-                tooltip: 'Clear search',
-                icon: const Icon(Icons.close_rounded),
-                onPressed: () {
-                  _searchController.clear();
-                  setState(() => _search = '');
-                  _load();
-                },
-              ),
-      ),
-      onChanged: (value) {
-        setState(() => _search = value.trim());
-        _load();
-      },
-    ),
-  );
-
-  Widget _sectionHeading(int count) => Padding(
-    padding: const EdgeInsets.fromLTRB(24, 8, 24, 8),
-    child: Row(
-      children: [
-        Text('Your books', style: Theme.of(context).textTheme.titleLarge),
-        const SizedBox(width: 8),
-        Text(
-          '$count',
-          style: Theme.of(context).textTheme.labelLarge
-              ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
-        ),
-      ],
-    ),
-  );
-
-  List<Widget> _folderSlivers(ShelfFolder folder, List<Book> books) => [
-    SliverToBoxAdapter(child: _folderHeading(folder, books.length)),
-    SliverPadding(
-      padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
-      sliver: SliverLayoutBuilder(
-        builder: (context, constraints) {
-          final textScale = MediaQuery.textScalerOf(context).scale(1);
-          final columns =
-              (constraints.crossAxisExtent / (textScale > 1.3 ? 280 : 190))
-                  .floor()
-                  .clamp(1, 6);
-          return SliverList.builder(
-            itemCount: (books.length + columns - 1) ~/ columns,
-            itemBuilder: (context, rowIndex) =>
-                _bookshelfRow(books, rowIndex, columns, textScale),
           );
         },
       ),
     ),
-  ];
-
-  Widget _folderHeading(ShelfFolder folder, int count) {
-    final accent = HSLColor.fromAHSL(
-      1,
-      (folder.id * 137.508) % 360,
-      0.32,
-      0.48,
-    ).toColor();
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 18, 18, 8),
-      child: Row(
-        children: [
-          Container(
-            width: 4,
-            height: 28,
-            decoration: BoxDecoration(
-              color: accent,
-              borderRadius: BorderRadius.circular(4),
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              folder.name,
-              style: Theme.of(context).textTheme.titleLarge
-                  ?.copyWith(fontWeight: FontWeight.w700),
-            ),
-          ),
-          Text(
-            '$count',
-            style: Theme.of(context).textTheme.labelLarge?.copyWith(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-          ),
-          PopupMenuButton<String>(
-            tooltip: 'Category options',
-            onSelected: (choice) async {
-              if (choice == 'rename') {
-                final name = await askText(
-                  context,
-                  title: 'Rename category',
-                  initial: folder.name,
-                );
-                if (name != null) {
-                  await _library.store.renameFolder(folder.id, name);
-                }
-              }
-            },
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: 'rename', child: Text('Rename category')),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _bookshelfRow(
-    List<Book> books,
-    int rowIndex,
-    int columns,
-    double textScale,
-  ) {
-    final theme = Theme.of(context);
-    final isDark = theme.brightness == Brightness.dark;
-    final rowBooks = books.skip(rowIndex * columns).take(columns).toList();
-    return Container(
-      margin: const EdgeInsets.only(bottom: 24),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: isDark
-              ? const [Color(0xFF40352B), Color(0xFF342A22)]
-              : const [Color(0xFFF0E2CE), Color(0xFFE4CFB1)],
-        ),
-        border: Border.all(
-          color: isDark ? const Color(0xFF5D4835) : const Color(0xFFD4B891),
-        ),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                for (var index = 0; index < columns; index++)
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
-                      child: index < rowBooks.length
-                          ? _BookCard(
-                              book: rowBooks[index],
-                              cover: _library.coverOf(rowBooks[index]),
-                              textScale: textScale,
-                              onOpen: _open,
-                              onMenu: _menu,
-                            )
-                          : const SizedBox.shrink(),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          Container(
-            height: 16,
-            margin: const EdgeInsets.fromLTRB(6, 0, 6, 8),
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: isDark
-                    ? const [Color(0xFF8A6442), Color(0xFF5D402B)]
-                    : const [Color(0xFFD2A875), Color(0xFFAD7B4F)],
-              ),
-              border: Border.all(
-                color: isDark
-                    ? const Color(0xFF513A28)
-                    : const Color(0xFF9A6E46),
-              ),
-              borderRadius: BorderRadius.circular(7),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.12),
-                  blurRadius: 5,
-                  offset: const Offset(0, 3),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _emptyLibrary() => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        DecoratedBox(
-          decoration: BoxDecoration(
-            color: Theme.of(context).colorScheme.surfaceContainerHighest,
-            shape: BoxShape.circle,
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(26),
-            child: Icon(
-              _search.isEmpty
-                  ? Icons.auto_stories_rounded
-                  : Icons.search_off_rounded,
-              size: 44,
-              color: Theme.of(context).colorScheme.primary,
-            ),
-          ),
-        ),
-        const SizedBox(height: 16),
-        Text(
-          _search.isEmpty ? 'Your shelves are waiting' : 'No matching books',
-          textAlign: TextAlign.center,
-          style: Theme.of(context).textTheme.headlineSmall,
-        ),
-        const SizedBox(height: 10),
-        Text(
-          _search.isEmpty
-              ? 'Add PDFs to a folder and they’ll appear together on their own shelf.'
-              : 'Try a different title or clear your search.',
-          textAlign: TextAlign.center,
-          style: Theme.of(context).textTheme.bodyLarge
-              ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
-        ),
-        if (_search.isEmpty) ...[
-          const SizedBox(height: 24),
-          FilledButton.icon(
-            onPressed: _add,
-            icon: const Icon(Icons.add_rounded),
-            label: const Text('Add PDFs to a shelf'),
-          ),
-        ] else ...[
-          const SizedBox(height: 16),
-          TextButton.icon(
-            onPressed: () {
-              _searchController.clear();
-              setState(() => _search = '');
-              _load();
-            },
-            icon: const Icon(Icons.close_rounded),
-            label: const Text('Clear search'),
-          ),
-        ],
-      ],
-    ),
   );
 
-  Widget _continueReading(Book book) => Padding(
-    padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-    child: Material(
-      color: const Color(0xFF263B33),
-      borderRadius: BorderRadius.circular(24),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: () => _open(book),
-        child: Padding(
-          padding: const EdgeInsets.all(18),
-          child: Row(
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(10),
-                child: Image.file(
-                  _library.coverOf(book),
-                  width: 58,
-                  height: 82,
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, _, _) => const SizedBox(
-                    width: 58,
-                    height: 82,
-                    child: Icon(Icons.menu_book_rounded, color: Colors.white),
-                  ),
+  Future<void> _renameFolder(int id, String current) async {
+    final name = await askText(
+      context,
+      title: 'Rename category',
+      initial: current,
+    );
+    if (name != null) await _library.store.renameFolder(id, name);
+  }
+
+  void _clearSearch() {
+    _searchController.clear();
+    setState(() => _search = '');
+    _load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final books = _books;
+    final wood = Wood.of(context);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+      child: Scaffold(
+        backgroundColor: wood.page,
+        floatingActionButton: books?.isNotEmpty == true || _search.isNotEmpty
+            ? FloatingActionButton.extended(
+                onPressed: _busy == null ? _add : null,
+                backgroundColor: const Color(0xFFF3C766),
+                foregroundColor: Wood.ink,
+                shape: RoundedRectangleBorder(
+                  side: BorderSide(color: wood.line, width: 1.5),
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                icon: const Icon(Icons.add_rounded),
+                label: const Text('Add PDFs'),
+              )
+            : null,
+        body: SafeArea(
+          bottom: false,
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 900),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final items = _bookcase(
+                      shelfSpace(constraints.maxWidth),
+                      MediaQuery.textScalerOf(context).scale(16) / 16,
+                    );
+                    return ListView.builder(
+                      padding: EdgeInsets.only(
+                        bottom:
+                            MediaQuery.paddingOf(context).bottom +
+                            (books?.isEmpty == true ? 16 : 84),
+                      ),
+                      itemCount: items.length,
+                      itemBuilder: (context, index) =>
+                          MediaQuery.withClampedTextScaling(
+                            maxScaleFactor: _maxScale,
+                            child: items[index](),
+                          ),
+                    );
+                  },
                 ),
               ),
-              const SizedBox(width: 16),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Text on the shelves grows up to this much; a category's list has no limit.
+  static const _maxScale = 2.0;
+
+  /// The bookcase from top to bottom. Each part is built only when scrolled to.
+  List<Widget Function()> _bookcase(double width, double textScale) {
+    final books = _books, folders = _folders;
+    final scale = textScale.clamp(1.0, _maxScale);
+    final shelfHeight = 214 * (1 + (scale - 1) * 0.6);
+    final items = <Widget Function()>[
+      () => const BookcaseCrown(title: 'My Bookish World'),
+      () => ShelfBay(board: false, seed: 5, child: _tools()),
+    ];
+    if (books == null || folders == null) {
+      items.add(
+        () => const ShelfBay(
+          minHeight: 214,
+          child: Center(
+            heightFactor: 3,
+            child: CircularProgressIndicator(color: Wood.ink),
+          ),
+        ),
+      );
+    } else if (books.isEmpty) {
+      items.add(() => ShelfBay(seed: 11, child: _invitation()));
+      if (_search.isEmpty) {
+        for (final (i, decor) in _emptyShelves.indexed) {
+          items.add(
+            () => ShelfBay(
+              seed: 30 + i * 9,
+              minHeight: 150,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  for (final kind in decor.take(width < 300 ? 2 : 3))
+                    DecorView(kind),
+                ],
+              ),
+            ),
+          );
+        }
+      }
+    } else {
+      final recent = _search.isEmpty
+          ? books
+                .where((book) => book.opened != null)
+                .fold<Book?>(
+                  null,
+                  (a, b) => a == null || b.opened! > a.opened! ? b : a,
+                )
+          : null;
+      if (recent != null) {
+        items.add(
+          () => ShelfBay(
+            seed: 17,
+            minHeight: shelfHeight,
+            tag: const ShelfTag(label: 'Now reading', look: ShelfLook.reading),
+            child: NowReading(
+              book: recent,
+              cover: _library.coverOf(recent),
+              width: width,
+              onOpen: _open,
+            ),
+          ),
+        );
+      }
+      for (final folder in folders) {
+        final own = books.where((book) => book.folderId == folder.id).toList();
+        if (own.isEmpty) continue;
+        final look = ShelfLook.of(folder.id);
+        final rows = arrangeShelves(own, width, look, scale: scale);
+        for (final (i, row) in rows.indexed) {
+          items.add(
+            () => ShelfBay(
+              seed: folder.id * 101 + i * 13,
+              minHeight: shelfHeight,
+              tag: i == 0
+                  ? ShelfTag(
+                      label: folder.name,
+                      look: look,
+                      hint:
+                          '${own.length} '
+                          '${own.length == 1 ? 'book' : 'books'}, show as list',
+                      onTap: () => _showFolder(folder),
+                    )
+                  : null,
+              child: ShelfRowView(
+                row: row,
+                look: look,
+                coverOf: _library.coverOf,
+                onOpen: _open,
+                onMenu: _menu,
+              ),
+            ),
+          );
+        }
+      }
+    }
+    items.add(() => const BookcaseBase());
+    return items;
+  }
+
+  static const _emptyShelves = [
+    [Decor.pearls, Decor.gingerCat, Decor.lamp],
+    [Decor.press, Decor.cottage, Decor.dog],
+  ];
+
+  Widget _tools() {
+    final wood = Wood.of(context);
+    OutlineInputBorder border(double width) => OutlineInputBorder(
+      borderRadius: BorderRadius.circular(10),
+      borderSide: BorderSide(color: wood.line, width: width),
+    );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
               Expanded(
+                child: TextField(
+                  controller: _searchController,
+                  textInputAction: TextInputAction.search,
+                  style: const TextStyle(fontSize: 16, color: Wood.ink),
+                  cursorColor: Wood.ink,
+                  decoration: InputDecoration(
+                    hintText: 'Search your books',
+                    hintStyle: const TextStyle(color: Color(0xFF6A4F3C)),
+                    fillColor: wood.paper,
+                    hoverColor: Colors.transparent,
+                    filled: true,
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(vertical: 14),
+                    enabledBorder: border(1.4),
+                    focusedBorder: border(2.4),
+                    prefixIcon: const Icon(
+                      Icons.search_rounded,
+                      color: Wood.ink,
+                    ),
+                    suffixIcon: _search.isEmpty
+                        ? null
+                        : IconButton(
+                            tooltip: 'Clear search',
+                            color: Wood.ink,
+                            icon: const Icon(Icons.close_rounded),
+                            onPressed: _clearSearch,
+                          ),
+                  ),
+                  onChanged: (value) {
+                    setState(() => _search = value.trim());
+                    _load();
+                  },
+                ),
+              ),
+              const SizedBox(width: 8),
+              PopupMenuButton<ShelfSort>(
+                tooltip: 'Sort books',
+                initialValue: _sort,
+                onSelected: (sort) {
+                  setState(() => _sort = sort);
+                  _load();
+                },
+                itemBuilder: (_) => const [
+                  PopupMenuItem(
+                    value: ShelfSort.recent,
+                    child: Text('Recently read'),
+                  ),
+                  PopupMenuItem(value: ShelfSort.title, child: Text('Title')),
+                  PopupMenuItem(
+                    value: ShelfSort.added,
+                    child: Text('Date added'),
+                  ),
+                ],
+                child: const PaperNote(
+                  radius: 10,
+                  padding: EdgeInsets.all(11),
+                  child: Icon(Icons.sort_rounded, color: Wood.ink),
+                ),
+              ),
+            ],
+          ),
+          if (_busy case final busy?)
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: PaperNote(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      'PICK UP WHERE YOU LEFT OFF',
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: const Color(0xFFE7B85F),
-                        letterSpacing: 1.2,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 7),
-                    Text(
-                      book.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Page ${book.lastPage} of ${book.pages}',
-                      style: Theme.of(context).textTheme.bodySmall
-                          ?.copyWith(color: const Color(0xFFD1D8D0)),
-                    ),
-                    const SizedBox(height: 10),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
-                      child: LinearProgressIndicator(
-                        value: book.progress,
-                        minHeight: 4,
-                        backgroundColor: Colors.white24,
-                        color: const Color(0xFFE7B85F),
-                      ),
+                    Text(busy, style: const TextStyle(color: Wood.ink)),
+                    const SizedBox(height: 8),
+                    const LinearProgressIndicator(
+                      color: Color(0xFF9A4F1F),
+                      backgroundColor: Color(0x338E5D34),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(width: 12),
-              Icon(
-                Icons.arrow_forward_rounded,
-                color: Colors.white.withValues(alpha: 0.9),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _invitation() {
+    final searching = _search.isNotEmpty;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 0, 4, 6),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: PaperNote(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                searching ? 'No matching books' : 'Your shelves are waiting',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontFamily: handFont,
+                  fontSize: 28,
+                  height: 1.1,
+                  color: Wood.ink,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                searching
+                    ? 'Try a different title or clear your search.'
+                    : 'Add PDFs to a folder and they’ll appear together on '
+                          'their own shelf.',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 15,
+                  height: 1.35,
+                  color: Color(0xFF5A4030),
+                ),
+              ),
+              const SizedBox(height: 14),
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF7C3B14),
+                  foregroundColor: const Color(0xFFFFF6E3),
+                  minimumSize: const Size(48, 48),
+                ),
+                onPressed: searching
+                    ? _clearSearch
+                    : (_busy == null ? _add : null),
+                icon: Icon(searching ? Icons.close_rounded : Icons.add_rounded),
+                label: Text(searching ? 'Clear search' : 'Add PDFs to a shelf'),
               ),
             ],
           ),
         ),
-      ),
-    ),
-  );
-}
-
-class _BookCard extends StatelessWidget {
-  const _BookCard({
-    required this.book,
-    required this.cover,
-    required this.textScale,
-    required this.onOpen,
-    required this.onMenu,
-  });
-
-  final Book book;
-  final File cover;
-  final double textScale;
-  final void Function(Book) onOpen;
-  final void Function(Book) onMenu;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Semantics(
-      button: true,
-      label: '${book.title}, ${(book.progress * 100).round()} percent read',
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          AspectRatio(
-            aspectRatio: 0.70,
-            child: Material(
-              color: theme.colorScheme.surfaceContainerHighest,
-              borderRadius: BorderRadius.circular(14),
-              clipBehavior: Clip.antiAlias,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  InkWell(
-                    onTap: () => onOpen(book),
-                    onLongPress: () => onMenu(book),
-                    child: Image.file(
-                      cover,
-                      fit: BoxFit.cover,
-                      cacheWidth: 480,
-                      excludeFromSemantics: true,
-                      errorBuilder: (_, _, _) => Center(
-                        child: Icon(
-                          Icons.menu_book_rounded,
-                          size: 38,
-                          color: theme.colorScheme.primary,
-                        ),
-                      ),
-                    ),
-                  ),
-                  Positioned(
-                    top: 8,
-                    right: 8,
-                    child: Material(
-                      color: Colors.black.withValues(alpha: 0.3),
-                      shape: const CircleBorder(),
-                      child: IconButton(
-                        tooltip: 'Book options',
-                        visualDensity: VisualDensity.compact,
-                        iconSize: 20,
-                        color: Colors.white,
-                        onPressed: () => onMenu(book),
-                        icon: const Icon(Icons.more_horiz_rounded),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 10),
-          Text(
-            book.title,
-            maxLines: textScale > 1.3 ? 3 : 2,
-            overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.titleSmall?.copyWith(
-              fontWeight: FontWeight.w600,
-              height: 1.2,
-            ),
-          ),
-          const SizedBox(height: 5),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  book.opened == null
-                      ? '${book.pages} pages'
-                      : 'Page ${book.lastPage} of ${book.pages}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          if (book.opened != null) ...[
-            const SizedBox(height: 7),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: LinearProgressIndicator(
-                value: book.progress,
-                minHeight: 3,
-              ),
-            ),
-          ],
-        ],
       ),
     );
   }

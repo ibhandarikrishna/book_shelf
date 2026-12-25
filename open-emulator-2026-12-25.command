@@ -30,8 +30,8 @@ if [[ -f $RELEASE_APK ]]; then
     echo "Failed to copy the release APK to the emulator."
     exit 1
   fi
-  echo "Installing the copied release APK..."
-  if ! adb -e shell pm install -r /sdcard/Download/app-release.apk; then
+  echo "Installing the release APK..."
+  if ! adb -e install -r "$RELEASE_APK"; then
     echo "Failed to install the release APK."
     exit 1
   fi
