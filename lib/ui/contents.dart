@@ -83,8 +83,25 @@ class _ContentsScreenState extends State<ContentsScreen> {
 
   Widget _empty(String text) => Center(
     child: Padding(
-      padding: const EdgeInsets.all(32),
-      child: Text(text, textAlign: TextAlign.center),
+      padding: const EdgeInsets.all(40),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            Icons.auto_stories_outlined,
+            size: 38,
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+          const SizedBox(height: 16),
+          Text(
+            text,
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
     ),
   );
 
@@ -98,47 +115,76 @@ class _ContentsScreenState extends State<ContentsScreen> {
       );
     }
     final current = chapters.lastIndexWhere((c) => c.page <= widget.page);
-    return ListView.builder(
-      padding: const EdgeInsets.only(bottom: 88),
+    return ListView.separated(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
       itemCount: chapters.length,
       itemBuilder: (_, i) {
         final c = chapters[i];
-        return ListTile(
-          selected: i == current,
-          contentPadding: EdgeInsets.only(left: 16 + 20.0 * c.level, right: 4),
-          title: Text(c.title),
-          subtitle: Text('Page ${c.page} · ${c.source.label}'),
-          onTap: () => _go(c.page),
-          trailing: PopupMenuButton<String>(
-            tooltip: 'Chapter options',
-            onSelected: (v) async {
-              if (v == 'edit') {
-                await _editChapter(c);
-              } else if (await confirmDelete(
-                context,
-                'Remove chapter?',
-                '"${c.title}" is removed from the list. The book is unchanged.',
-              )) {
-                await _store.deleteChapter(c.id);
-              }
-            },
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: 'edit', child: Text('Edit')),
-              PopupMenuItem(value: 'delete', child: Text('Remove')),
-            ],
+        return Padding(
+          padding: EdgeInsets.only(left: 18.0 * c.level),
+          child: Card(
+            margin: EdgeInsets.zero,
+            clipBehavior: Clip.antiAlias,
+            child: ListTile(
+              selected: i == current,
+              selectedTileColor: Theme.of(context).colorScheme.primaryContainer
+                  .withValues(alpha: 0.45),
+              leading: CircleAvatar(
+                backgroundColor: i == current
+                    ? Theme.of(context).colorScheme.primary
+                    : Theme.of(context).colorScheme.surfaceContainerHighest,
+                foregroundColor: i == current
+                    ? Theme.of(context).colorScheme.onPrimary
+                    : Theme.of(context).colorScheme.onSurfaceVariant,
+                child: Text('${c.page}'),
+              ),
+              title: Text(
+                c.title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+              subtitle: Text('${c.source.label} · Page ${c.page}'),
+              onTap: () => _go(c.page),
+              trailing: PopupMenuButton<String>(
+                tooltip: 'Chapter options',
+                onSelected: (v) async {
+                  if (v == 'edit') {
+                    await _editChapter(c);
+                  } else if (await confirmDelete(
+                    context,
+                    'Remove chapter?',
+                    '"${c.title}" is removed from the list. The book is unchanged.',
+                  )) {
+                    await _store.deleteChapter(c.id);
+                  }
+                },
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'edit', child: Text('Edit')),
+                  PopupMenuItem(value: 'delete', child: Text('Remove')),
+                ],
+              ),
+            ),
           ),
         );
       },
+      separatorBuilder: (_, _) => const SizedBox(height: 8),
     );
   }
 
   Widget _bookmarkList() => _bookmarks.isEmpty
       ? _empty('No bookmarks yet.')
-      : ListView(
-          children: [
-            for (final page in _bookmarks)
-              ListTile(
-                leading: const Icon(Icons.bookmark),
+      : ListView.separated(
+          padding: const EdgeInsets.all(16),
+          itemCount: _bookmarks.length,
+          itemBuilder: (_, index) {
+            final page = _bookmarks[index];
+            return Card(
+              margin: EdgeInsets.zero,
+              child: ListTile(
+                leading: Icon(
+                  Icons.bookmark_rounded,
+                  color: Theme.of(context).colorScheme.primary,
+                ),
                 title: Text('Page $page'),
                 subtitle: switch (_chapters
                     ?.where((c) => c.page <= page)
@@ -149,25 +195,33 @@ class _ContentsScreenState extends State<ContentsScreen> {
                 onTap: () => _go(page),
                 trailing: IconButton(
                   tooltip: 'Remove bookmark',
-                  icon: const Icon(Icons.close),
+                  icon: const Icon(Icons.close_rounded),
                   onPressed: () => _store.toggleBookmark(_id, page),
                 ),
               ),
-          ],
+            );
+          },
+          separatorBuilder: (_, _) => const SizedBox(height: 8),
         );
 
   Widget _noteList() => _notes.isEmpty
       ? _empty('No notes yet.')
-      : ListView(
-          children: [
-            for (final note in _notes)
-              NoteTile(
+      : ListView.separated(
+          padding: const EdgeInsets.all(16),
+          itemCount: _notes.length,
+          itemBuilder: (_, index) {
+            final note = _notes[index];
+            return Card(
+              margin: EdgeInsets.zero,
+              child: NoteTile(
                 store: _store,
                 book: _id,
                 note: note,
                 onTap: () => _go(note.page),
               ),
-          ],
+            );
+          },
+          separatorBuilder: (_, _) => const SizedBox(height: 8),
         );
 
   @override
@@ -176,8 +230,24 @@ class _ContentsScreenState extends State<ContentsScreen> {
     initialIndex: widget.tab,
     child: Scaffold(
       appBar: AppBar(
-        title: Text(widget.book.title),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Contents'),
+            Text(
+              widget.book.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
         bottom: const TabBar(
+          indicatorSize: TabBarIndicatorSize.label,
+          dividerColor: Colors.transparent,
+          labelPadding: EdgeInsets.symmetric(horizontal: 20),
           tabs: [
             Tab(text: 'Chapters'),
             Tab(text: 'Bookmarks'),

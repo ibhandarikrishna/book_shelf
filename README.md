@@ -18,6 +18,28 @@ flutter clean                # frees about 1 GB of build files
 
 `tool/make_test_pdfs.py` creates the PDFs in `test/fixtures`.
 
+## GitHub APK builds
+
+Every push to `main` runs the tests, builds an Android arm64 release APK, and
+publishes it as the rolling `latest` prerelease. The APK is also available as a
+workflow artifact. Configure these repository Actions secrets before the first
+build:
+
+- `ANDROID_KEYSTORE_BASE64`
+- `ANDROID_KEYSTORE_PASSWORD`
+- `ANDROID_KEY_ALIAS`
+- `ANDROID_KEY_PASSWORD`
+
+For the debug key used by this project, copy its Base64 value with
+`base64 < "$ANDROID_USER_HOME/debug.keystore" | pbcopy` after sourcing the SDK
+setup above. Use `androiddebugkey` for the alias and `android` for both
+passwords. Add these values under **Settings → Secrets and variables →
+Actions** in the GitHub repository.
+
+Use the same keystore that signed any installed copy of the app if you want to
+update it without uninstalling and losing its app data. Keep a secure backup of
+the keystore; it is not stored in the repository.
+
 ## Code
 
 | Folder | Contents |

@@ -316,11 +316,13 @@ class _ReaderScreenState extends State<ReaderScreen>
   Widget build(BuildContext context) {
     final marked = _bookmarks.contains(_page);
     return Scaffold(
-      backgroundColor: const Color(0xFF3B3530),
+      backgroundColor: const Color(0xFF24211F),
       appBar: !_bars
           ? null
           : AppBar(
-              title: Text(title),
+              backgroundColor: const Color(0xFF292522),
+              foregroundColor: Colors.white,
+              title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
               actions: [
                 IconButton(
                   tooltip: marked ? 'Remove bookmark' : 'Add bookmark',
@@ -452,90 +454,132 @@ class _ReaderScreenState extends State<ReaderScreen>
   Widget _controls() {
     final chapters = chapterPages;
     final playing = _narrator.playing;
-    return Material(
-      color: Theme.of(context).colorScheme.surfaceContainer,
+    final theme = Theme.of(context);
+    return Container(
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surface,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.16),
+            blurRadius: 20,
+            offset: const Offset(0, -6),
+          ),
+        ],
+      ),
       child: SafeArea(
         top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Slider(
-                    min: 1,
-                    max: pageCount < 2 ? 2 : pageCount.toDouble(),
-                    value: (_sliding ?? _page).toDouble(),
-                    semanticFormatterCallback: (v) => 'Page ${v.round()}',
-                    onChanged: pageCount < 2
-                        ? null
-                        : (v) => setState(() => _sliding = v.round()),
-                    onChangeEnd: (v) {
-                      setState(() => _sliding = null);
-                      _jump(v.round());
-                    },
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Text(
+                    'PAGE',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      letterSpacing: 1.4,
+                      color: theme.colorScheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
-                ),
-                TextButton(
-                  onPressed: _askPage,
-                  child: Text('${_sliding ?? _page} / $pageCount'),
-                ),
-              ],
-            ),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: [
-                PopupMenuButton<double>(
-                  tooltip: 'Reading speed',
-                  initialValue: _narrator.speed,
-                  onSelected: _setSpeed,
-                  itemBuilder: (_) => [
-                    for (final s in const [
-                      0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, //
-                    ])
-                      PopupMenuItem(value: s, child: Text('${s}x')),
-                  ],
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Text('${_narrator.speed}x'),
+                  Expanded(
+                    child: Slider(
+                      min: 1,
+                      max: pageCount < 2 ? 2 : pageCount.toDouble(),
+                      value: (_sliding ?? _page).toDouble(),
+                      semanticFormatterCallback: (v) => 'Page ${v.round()}',
+                      onChanged: pageCount < 2
+                          ? null
+                          : (v) => setState(() => _sliding = v.round()),
+                      onChangeEnd: (v) {
+                        setState(() => _sliding = null);
+                        _jump(v.round());
+                      },
+                    ),
                   ),
-                ),
-                if (chapters.isNotEmpty)
+                  TextButton(
+                    onPressed: _askPage,
+                    child: Text('${_sliding ?? _page} / $pageCount'),
+                  ),
+                ],
+              ),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  PopupMenuButton<double>(
+                    tooltip: 'Reading speed',
+                    initialValue: _narrator.speed,
+                    onSelected: _setSpeed,
+                    itemBuilder: (_) => [
+                      for (final speed in const [
+                        0.5,
+                        0.75,
+                        1.0,
+                        1.25,
+                        1.5,
+                        1.75,
+                        2.0,
+                      ])
+                        PopupMenuItem(value: speed, child: Text('${speed}x')),
+                    ],
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 9,
+                      ),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Text(
+                        '${_narrator.speed}×',
+                        style: theme.textTheme.labelLarge,
+                      ),
+                    ),
+                  ),
+                  if (chapters.isNotEmpty)
+                    IconButton(
+                      tooltip: 'Previous chapter',
+                      icon: const Icon(Icons.first_page_rounded),
+                      onPressed: _narrator.previousChapter,
+                    ),
                   IconButton(
-                    tooltip: 'Previous chapter',
-                    icon: const Icon(Icons.first_page),
-                    onPressed: _narrator.previousChapter,
+                    tooltip: 'Previous sentence',
+                    icon: const Icon(Icons.skip_previous_rounded),
+                    onPressed: _narrator.skipToPrevious,
                   ),
-                IconButton(
-                  tooltip: 'Previous sentence',
-                  icon: const Icon(Icons.skip_previous),
-                  onPressed: _narrator.skipToPrevious,
-                ),
-                IconButton.filled(
-                  tooltip: playing ? 'Pause' : 'Read aloud',
-                  iconSize: 32,
-                  icon: Icon(playing ? Icons.pause : Icons.play_arrow),
-                  onPressed: playing ? _narrator.pause : _narrator.play,
-                ),
-                IconButton(
-                  tooltip: 'Next sentence',
-                  icon: const Icon(Icons.skip_next),
-                  onPressed: _narrator.skipToNext,
-                ),
-                if (chapters.isNotEmpty)
+                  const SizedBox(width: 4),
+                  IconButton.filled(
+                    tooltip: playing ? 'Pause' : 'Read aloud',
+                    iconSize: 30,
+                    icon: Icon(
+                      playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                    ),
+                    onPressed: playing ? _narrator.pause : _narrator.play,
+                  ),
+                  const SizedBox(width: 4),
                   IconButton(
-                    tooltip: 'Next chapter',
-                    icon: const Icon(Icons.last_page),
-                    onPressed: _narrator.nextChapter,
+                    tooltip: 'Next sentence',
+                    icon: const Icon(Icons.skip_next_rounded),
+                    onPressed: _narrator.skipToNext,
                   ),
-                IconButton(
-                  tooltip: 'Choose voice',
-                  icon: const Icon(Icons.record_voice_over_outlined),
-                  onPressed: _voices,
-                ),
-              ],
-            ),
-          ],
+                  if (chapters.isNotEmpty)
+                    IconButton(
+                      tooltip: 'Next chapter',
+                      icon: const Icon(Icons.last_page_rounded),
+                      onPressed: _narrator.nextChapter,
+                    ),
+                  IconButton(
+                    tooltip: 'Choose voice',
+                    icon: const Icon(Icons.record_voice_over_rounded),
+                    onPressed: _voices,
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );

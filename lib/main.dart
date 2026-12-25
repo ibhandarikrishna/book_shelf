@@ -87,12 +87,69 @@ class BookShelfApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    ThemeData theme(Brightness b) => ThemeData(
-      colorScheme: ColorScheme.fromSeed(
-        seedColor: const Color(0xFF8A5A2B),
-        brightness: b,
-      ),
-    );
+    ThemeData theme(Brightness brightness) {
+      final surface = brightness == Brightness.light
+          ? const Color(0xFFFAF8F5)
+          : const Color(0xFF181715);
+      final scheme = ColorScheme.fromSeed(
+        seedColor: const Color(0xFF8C5747),
+        brightness: brightness,
+      ).copyWith(surface: surface);
+      final base = ThemeData(
+        useMaterial3: true,
+        colorScheme: scheme,
+        brightness: brightness,
+      );
+      return base.copyWith(
+        scaffoldBackgroundColor: surface,
+        appBarTheme: AppBarTheme(
+          backgroundColor: surface,
+          foregroundColor: scheme.onSurface,
+          surfaceTintColor: Colors.transparent,
+          elevation: 0,
+          scrolledUnderElevation: 0,
+          centerTitle: false,
+          titleTextStyle: base.textTheme.titleLarge?.copyWith(
+            fontWeight: FontWeight.w600,
+            letterSpacing: -0.3,
+          ),
+        ),
+        inputDecorationTheme: InputDecorationTheme(
+          filled: true,
+          fillColor: brightness == Brightness.light
+              ? const Color(0xFFF0EDE8)
+              : const Color(0xFF282623),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(18),
+            borderSide: BorderSide.none,
+          ),
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(18),
+            borderSide: BorderSide.none,
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(18),
+            borderSide: BorderSide(color: scheme.primary, width: 1.5),
+          ),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 18,
+            vertical: 15,
+          ),
+        ),
+        textTheme: base.textTheme.copyWith(
+          headlineMedium: base.textTheme.headlineMedium?.copyWith(
+            fontSize: 34,
+            fontWeight: FontWeight.w600,
+            letterSpacing: -1.2,
+          ),
+          titleLarge: base.textTheme.titleLarge?.copyWith(
+            fontWeight: FontWeight.w600,
+            letterSpacing: -0.3,
+          ),
+        ),
+      );
+    }
+
     return MaterialApp(
       title: 'Book Shelf',
       scaffoldMessengerKey: _messenger,
