@@ -4,18 +4,27 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pdfrx/pdfrx.dart';
 
 import '../audio/narrator.dart';
+import '../data/app_lock.dart';
+import '../data/comics.dart';
 import '../data/library.dart';
 import '../data/store.dart';
 import 'bookcase.dart';
 import 'dialogs.dart';
 import 'reader.dart';
+import 'settings.dart';
 import 'shelf_decor.dart';
 
 class ShelfScreen extends StatefulWidget {
-  const ShelfScreen({super.key, required this.library, required this.narrator});
+  const ShelfScreen({
+    super.key,
+    required this.library,
+    required this.narrator,
+    required this.lock,
+  });
 
   final Library library;
   final Narrator narrator;
+  final AppLock lock;
 
   @override
   State<ShelfScreen> createState() => _ShelfScreenState();
@@ -29,6 +38,9 @@ class _ShelfScreenState extends State<ShelfScreen> {
   String _search = '';
   final _searchController = TextEditingController();
   String? _busy;
+
+  /// A book covers the shelf, so page turns do not have to redraw it.
+  bool _reading = false;
 
   @override
   void initState() {
@@ -45,6 +57,7 @@ class _ShelfScreenState extends State<ShelfScreen> {
   }
 
   Future<void> _load() async {
+    if (_reading) return;
     final search = _search, sort = _sort;
     final books = await _library.store.books(sort: sort, search: search);
     final folders = await _library.store.folders();
@@ -71,10 +84,8 @@ class _ShelfScreenState extends State<ShelfScreen> {
   Future<void> _add() async {
     final List<PlatformFile> files;
     try {
-      files = await FilePicker.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: ['pdf'],
-      );
+      // many phones do not know comic files by name, so all files are offered
+      files = await FilePicker.pickFiles();
     } on Exception {
       if (mounted) _say('The file picker could not be opened.');
       return;
@@ -82,11 +93,11 @@ class _ShelfScreenState extends State<ShelfScreen> {
     if (files.isEmpty || !mounted) return;
     final folderId = await _chooseFolder();
     if (folderId == null || !mounted) return;
-    final failed = <String>[];
+    final problems = <String>[];
     for (final (i, file) in files.indexed) {
       final path = file.path;
       if (path == null) {
-        failed.add(file.name);
+        problems.add('“${file.name}” could not be read.');
         continue;
       }
       if (!mounted) return;
@@ -98,13 +109,18 @@ class _ShelfScreenState extends State<ShelfScreen> {
           () => _password(file.name),
           folderId: folderId,
         );
+      } on DuplicateBook catch (e) {
+        problems.add('“${e.title}” is already on your shelf.');
+      } on UnreadableBook catch (e) {
+        problems.add('“${file.name}” was not added: ${e.reason}.');
       } on Exception {
-        failed.add(file.name);
+        problems.add('“${file.name}” could not be added.');
       }
     }
+    await clearPickedFiles();
     if (!mounted) return;
     setState(() => _busy = null);
-    if (failed.isNotEmpty) _say('Could not add: ${failed.join(', ')}');
+    if (problems.isNotEmpty) _say(problems.join('\n'));
   }
 
   Future<int?> _chooseFolder({String? title}) async {
@@ -157,7 +173,11 @@ class _ShelfScreenState extends State<ShelfScreen> {
     setState(() => _busy = 'Opening');
     try {
       final open = await _library.open(book, () => _password(book.title));
+      _reading = true;
       await _library.store.markOpened(book.id);
+      // the shelf's own copy can miss the newest audio position and speed
+      final latest = await _library.store.book(book.id);
+      final slide = await _library.store.setting(ReaderScreen.slideSetting);
       if (!mounted) {
         await open.close();
         return;
@@ -169,8 +189,9 @@ class _ShelfScreenState extends State<ShelfScreen> {
           builder: (_) => ReaderScreen(
             library: _library,
             narrator: widget.narrator,
-            book: book,
+            book: latest,
             open: open,
+            slide: slide == 'true',
           ),
         ),
       );
@@ -179,7 +200,11 @@ class _ShelfScreenState extends State<ShelfScreen> {
     } on Exception {
       if (mounted) _say('This book could not be opened.');
     } finally {
-      if (mounted) setState(() => _busy = null);
+      _reading = false;
+      if (mounted) {
+        setState(() => _busy = null);
+        await _load();
+      }
     }
   }
 
@@ -226,7 +251,7 @@ class _ShelfScreenState extends State<ShelfScreen> {
           context,
           'Remove "${book.title}"?',
           'Its notes and bookmarks are deleted too. '
-              'Your original PDF file is not touched.',
+              'Your original file is not touched.',
         )) {
       await _library.delete(book);
     }
@@ -264,10 +289,35 @@ class _ShelfScreenState extends State<ShelfScreen> {
                   return ListTile(
                     title: Text(name),
                     titleTextStyle: Theme.of(context).textTheme.titleLarge,
-                    trailing: IconButton(
-                      tooltip: 'Rename category',
-                      icon: const Icon(Icons.edit_outlined),
-                      onPressed: () => _renameFolder(folder.id, name),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          tooltip: 'Rename category',
+                          icon: const Icon(Icons.edit_outlined),
+                          onPressed: () => renameFolder(
+                            context,
+                            _library.store,
+                            ShelfFolder(id: folder.id, name: name),
+                          ),
+                        ),
+                        if (folder.id != Store.unsorted)
+                          IconButton(
+                            tooltip: 'Delete category',
+                            icon: const Icon(Icons.delete_outline_rounded),
+                            onPressed: () async {
+                              final gone = await deleteFolder(
+                                context,
+                                _library.store,
+                                ShelfFolder(id: folder.id, name: name),
+                                books.length,
+                              );
+                              if (gone && context.mounted) {
+                                Navigator.pop(context);
+                              }
+                            },
+                          ),
+                      ],
                     ),
                   );
                 }
@@ -298,15 +348,6 @@ class _ShelfScreenState extends State<ShelfScreen> {
     ),
   );
 
-  Future<void> _renameFolder(int id, String current) async {
-    final name = await askText(
-      context,
-      title: 'Rename category',
-      initial: current,
-    );
-    if (name != null) await _library.store.renameFolder(id, name);
-  }
-
   void _clearSearch() {
     _searchController.clear();
     setState(() => _search = '');
@@ -332,7 +373,7 @@ class _ShelfScreenState extends State<ShelfScreen> {
                   borderRadius: BorderRadius.circular(16),
                 ),
                 icon: const Icon(Icons.add_rounded),
-                label: const Text('Add PDFs'),
+                label: const Text('Add books'),
               )
             : null,
         body: SafeArea(
@@ -451,9 +492,7 @@ class _ShelfScreenState extends State<ShelfScreen> {
                   ? ShelfTag(
                       label: folder.name,
                       look: look,
-                      hint:
-                          '${own.length} '
-                          '${own.length == 1 ? 'book' : 'books'}, show as list',
+                      hint: '${countOfBooks(own.length)}, show as list',
                       onTap: () => _showFolder(folder),
                     )
                   : null,
@@ -552,6 +591,29 @@ class _ShelfScreenState extends State<ShelfScreen> {
                   child: Icon(Icons.sort_rounded, color: Wood.ink),
                 ),
               ),
+              const SizedBox(width: 8),
+              Tooltip(
+                message: 'Settings',
+                child: Semantics(
+                  button: true,
+                  child: GestureDetector(
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute<void>(
+                        builder: (_) => SettingsScreen(
+                          library: _library,
+                          lock: widget.lock,
+                        ),
+                      ),
+                    ),
+                    child: const PaperNote(
+                      radius: 10,
+                      padding: EdgeInsets.all(11),
+                      child: Icon(Icons.settings_rounded, color: Wood.ink),
+                    ),
+                  ),
+                ),
+              ),
             ],
           ),
           if (_busy case final busy?)
@@ -601,7 +663,7 @@ class _ShelfScreenState extends State<ShelfScreen> {
               Text(
                 searching
                     ? 'Try a different title or clear your search.'
-                    : 'Add PDFs to a folder and they’ll appear together on '
+                    : 'Add PDFs or comics to a folder and they’ll appear on '
                           'their own shelf.',
                 textAlign: TextAlign.center,
                 style: const TextStyle(
@@ -621,7 +683,9 @@ class _ShelfScreenState extends State<ShelfScreen> {
                     ? _clearSearch
                     : (_busy == null ? _add : null),
                 icon: Icon(searching ? Icons.close_rounded : Icons.add_rounded),
-                label: Text(searching ? 'Clear search' : 'Add PDFs to a shelf'),
+                label: Text(
+                  searching ? 'Clear search' : 'Add books to a shelf',
+                ),
               ),
             ],
           ),

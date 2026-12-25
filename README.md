@@ -1,6 +1,6 @@
 # Book Shelf
 
-An offline PDF book reader that can read books aloud. See
+An offline PDF and comic reader that can read PDF books aloud. See
 [requirements-2026-12-25.md](requirements-2026-12-25.md) for the full plan.
 
 ## Build
@@ -18,11 +18,16 @@ swift tool/generate_app_icons.swift # regenerate app icon assets from assets/ico
 ```
 
 Double-click `open-emulator-2026-12-25.command` to start the emulator with the
-app on it. Before unplugging the drive, double-click
-`stop-emulator-2026-12-25.command` to turn off the emulator and build tools,
-then eject the drive in Finder.
+app on it. For tablet testing, double-click
+`open-samsung-tablet-2026-12-25.command` to start a virtual Galaxy Tab S7+
+(2800 × 1752, Android 13); `stop-samsung-tablet-2026-12-25.command` turns off
+only the tablet. The phone and tablet can run at the same time.
 
-`tool/make_test_pdfs.py` creates the PDFs in `test/fixtures`.
+Before unplugging the drive, double-click `stop-emulator-2026-12-25.command` to
+turn off both emulators and the build tools, then eject the drive in Finder.
+
+`tool/make_test_pdfs.py` and `tool/make_test_comics.py` create the PDFs and
+comics in `test/fixtures`.
 
 ## GitHub APK builds
 
@@ -54,5 +59,5 @@ the keystore; it is not stored in the repository.
 |---|---|
 | `lib/pdf` | Opening PDFs, splitting text into sentences, finding chapters |
 | `lib/audio` | Reading aloud, lock-screen and headphone controls |
-| `lib/data` | Saved books, pages, bookmarks, notes and chapters |
-| `lib/ui` | Shelf, reader and contents screens |
+| `lib/data` | Saved books, notes and chapters, comic files, app lock, backups |
+| `lib/ui` | Shelf, reader, contents, settings and lock screens |

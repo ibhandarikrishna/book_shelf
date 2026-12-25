@@ -1,4 +1,7 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../data/store.dart';
 
 /// Asks for text. Returns null when cancelled.
 Future<String?> askText(
@@ -70,11 +73,15 @@ class _TextDialogState extends State<_TextDialog> {
   );
 }
 
-Future<bool> confirmDelete(
-  BuildContext context,
-  String title,
-  String detail,
-) async =>
+Future<bool> confirmDelete(BuildContext context, String title, String detail) =>
+    confirm(context, title: title, detail: detail, action: 'Delete');
+
+Future<bool> confirm(
+  BuildContext context, {
+  required String title,
+  required String detail,
+  required String action,
+}) async =>
     await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -87,9 +94,114 @@ Future<bool> confirmDelete(
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Delete'),
+            child: Text(action),
           ),
         ],
       ),
     ) ??
     false;
+
+String countOfBooks(int count) => count == 1 ? '1 book' : '$count books';
+
+Future<void> renameFolder(
+  BuildContext context,
+  Store store,
+  ShelfFolder folder,
+) async {
+  final name = await askText(
+    context,
+    title: 'Rename category',
+    initial: folder.name,
+  );
+  if (name == null) return;
+  try {
+    await store.renameFolder(folder.id, name);
+  } on FolderNameTaken {
+    if (!context.mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('You already have “$name”'),
+        content: const Text('Choose a different name for this category.'),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Returns whether the category was deleted.
+Future<bool> deleteFolder(
+  BuildContext context,
+  Store store,
+  ShelfFolder folder,
+  int count,
+) async {
+  final sure = await confirmDelete(
+    context,
+    'Delete “${folder.name}”?',
+    count == 0
+        ? 'This category is empty.'
+        : 'No book is deleted. ${countOfBooks(count)} will move to the first '
+              'category in Settings.',
+  );
+  if (sure) await store.deleteFolder(folder.id);
+  return sure;
+}
+
+/// The file picker copies what was picked. The app has its own copy by now.
+Future<void> clearPickedFiles() async {
+  try {
+    await FilePicker.clearTemporaryFiles();
+  } on Object {
+    // not every platform makes copies
+  }
+}
+
+class SheetHeading extends StatelessWidget {
+  const SheetHeading(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+    child: Semantics(
+      header: true,
+      child: Text(text, style: Theme.of(context).textTheme.titleMedium),
+    ),
+  );
+}
+
+/// One option out of several, with a tick when it is the chosen one.
+class ChoiceTile extends StatelessWidget {
+  const ChoiceTile({
+    super.key,
+    required this.label,
+    required this.icon,
+    required this.chosen,
+    required this.onTap,
+  });
+
+  final String label;
+  final IconData icon;
+  final bool chosen;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    inMutuallyExclusiveGroup: true,
+    checked: chosen,
+    child: ListTile(
+      enabled: onTap != null,
+      leading: Icon(icon),
+      title: Text(label),
+      trailing: chosen ? const Icon(Icons.check_rounded) : null,
+      onTap: onTap,
+    ),
+  );
+}

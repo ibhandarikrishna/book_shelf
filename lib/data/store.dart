@@ -3,6 +3,21 @@ import 'package:sqflite/sqflite.dart';
 
 import '../pdf/chapters.dart';
 
+enum BookKind { pdf, comic }
+
+/// How the pages of a book follow each other.
+enum ReadingDirection {
+  ltr('Left to right'),
+  rtl('Right to left'),
+  vertical('Scroll down');
+
+  const ReadingDirection(this.label);
+  final String label;
+}
+
+/// A category already has this name.
+class FolderNameTaken implements Exception {}
+
 class Book {
   Book(Map<String, Object?> r)
     : id = r['id']! as int,
@@ -16,12 +31,18 @@ class Book {
       speed = (r['speed']! as num).toDouble(),
       added = r['added']! as int,
       opened = r['opened'] as int?,
-      folderId = r['folder_id']! as int;
+      folderId = r['folder_id']! as int,
+      kind = BookKind.values.asNameMap()[r['kind']] ?? BookKind.pdf,
+      direction =
+          ReadingDirection.values.asNameMap()[r['direction']] ??
+          ReadingDirection.ltr,
+      digest = r['digest'] as String?;
 
   final int id;
   final String title;
 
-  /// File names inside the app's books folder. Full paths are not stored
+  /// Names inside the app's books folder. A comic's [file] is a folder of
+  /// pictures. Full paths are not stored
   /// because the folder can move when the app is updated.
   final String file;
   final String cover;
@@ -33,6 +54,11 @@ class Book {
   final int added;
   final int? opened;
   final int folderId;
+  final BookKind kind;
+  final ReadingDirection direction;
+
+  /// SHA-256 of the imported file. Null for books added by older versions.
+  final String? digest;
 
   double get progress =>
       opened == null ? 0 : (pages <= 1 ? 1 : (lastPage - 1) / (pages - 1));
@@ -89,7 +115,7 @@ class Store extends ChangeNotifier {
     final db = await (factory ?? databaseFactory).openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: 2,
+        version: 3,
         onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
         onCreate: (db, _) async {
           const owner =
@@ -111,7 +137,9 @@ class Store extends ChangeNotifier {
                 'audio_page INTEGER NOT NULL DEFAULT 1, '
                 'audio_sentence INTEGER NOT NULL DEFAULT 0, '
                 'speed REAL NOT NULL DEFAULT 1, added INTEGER NOT NULL, '
-                'opened INTEGER)',
+                'opened INTEGER, '
+                "kind TEXT NOT NULL DEFAULT 'pdf', "
+                "direction TEXT NOT NULL DEFAULT 'ltr', digest TEXT)",
             'CREATE TABLE bookmarks(id INTEGER PRIMARY KEY, $owner, '
                 'page INTEGER NOT NULL, created INTEGER NOT NULL, '
                 'UNIQUE(book_id, page))',
@@ -143,6 +171,15 @@ class Store extends ChangeNotifier {
               'ALTER TABLE books ADD COLUMN folder_id INTEGER NOT NULL DEFAULT 1',
             );
           }
+          if (oldVersion < 3) {
+            for (final column in [
+              "kind TEXT NOT NULL DEFAULT 'pdf'",
+              "direction TEXT NOT NULL DEFAULT 'ltr'",
+              'digest TEXT',
+            ]) {
+              await db.execute('ALTER TABLE books ADD COLUMN $column');
+            }
+          }
         },
       ),
     );
@@ -158,17 +195,21 @@ class Store extends ChangeNotifier {
       ShelfFolder.fromRow(row),
   ];
 
+  Future<int?> _folderNamed(String name) async =>
+      (await _db.query(
+            'folders',
+            columns: ['id'],
+            where: 'lower(name) = lower(?)',
+            whereArgs: [name],
+            limit: 1,
+          )).firstOrNull?['id']
+          as int?;
+
   Future<int> createFolder(String name) async {
     final trimmed = name.trim();
     if (trimmed.isEmpty) throw ArgumentError.value(name, 'name');
-    final existing = await _db.query(
-      'folders',
-      columns: ['id'],
-      where: 'lower(name) = lower(?)',
-      whereArgs: [trimmed],
-      limit: 1,
-    );
-    if (existing.isNotEmpty) return existing.single['id']! as int;
+    final existing = await _folderNamed(trimmed);
+    if (existing != null) return existing;
     final id = await _db.insert('folders', {'name': trimmed, 'added': _now});
     notifyListeners();
     return id;
@@ -177,12 +218,31 @@ class Store extends ChangeNotifier {
   Future<void> renameFolder(int id, String name) async {
     final trimmed = name.trim();
     if (trimmed.isEmpty) throw ArgumentError.value(name, 'name');
+    if ((await _folderNamed(trimmed) ?? id) != id) throw FolderNameTaken();
     await _db.update(
       'folders',
       {'name': trimmed},
       where: 'id = ?',
       whereArgs: [id],
     );
+    notifyListeners();
+  }
+
+  /// The category every book can fall back to. It cannot be removed.
+  static const unsorted = 1;
+
+  /// Removes a category. Its books move to [unsorted].
+  Future<void> deleteFolder(int id) async {
+    if (id == unsorted) throw ArgumentError.value(id, 'id');
+    await _db.transaction((t) async {
+      await t.update(
+        'books',
+        {'folder_id': unsorted},
+        where: 'folder_id = ?',
+        whereArgs: [id],
+      );
+      await t.delete('folders', where: 'id = ?', whereArgs: [id]);
+    });
     notifyListeners();
   }
 
@@ -225,7 +285,9 @@ class Store extends ChangeNotifier {
     required String cover,
     required int pages,
     required List<FoundChapter> chapters,
-    int folderId = 1,
+    int folderId = unsorted,
+    BookKind kind = BookKind.pdf,
+    String? digest,
   }) async {
     final id = await _db.transaction((t) async {
       final id = await t.insert('books', {
@@ -235,6 +297,8 @@ class Store extends ChangeNotifier {
         'folder_id': folderId,
         'pages': pages,
         'added': _now,
+        'kind': kind.name,
+        'digest': digest,
       });
       await _insertChapters(t, id, chapters);
       return id;
@@ -259,6 +323,12 @@ class Store extends ChangeNotifier {
 
   Future<void> savePage(int id, int page) =>
       _updateBook(id, {'last_page': page});
+
+  Future<void> saveDirection(int id, ReadingDirection direction) =>
+      _updateBook(id, {'direction': direction.name});
+
+  Future<void> saveDigest(int id, String digest) =>
+      _updateBook(id, {'digest': digest}, notify: false);
 
   Future<void> saveSpeed(int id, double speed) =>
       _updateBook(id, {'speed': speed}, notify: false);
@@ -402,4 +472,76 @@ class Store extends ChangeNotifier {
     'key': key,
     'value': value,
   }, conflictAlgorithm: ConflictAlgorithm.replace);
+
+  Future<void> clearSetting(String key) =>
+      _db.delete('settings', where: 'key = ?', whereArgs: [key]);
+
+  // --------------------------------------------------------------- backup
+
+  static const _bookParts = ['bookmarks', 'notes', 'chapters'];
+
+  /// All rows a backup keeps. Settings stay out: they hold the app lock.
+  Future<Map<String, List<Map<String, Object?>>>> dump() async => {
+    for (final table in ['folders', 'books', ..._bookParts])
+      table: await _db.query(table),
+  };
+
+  /// Adds one book from [dump] data, or, when [into] is a book already on the
+  /// shelf, only the bookmarks and notes that book does not have yet.
+  Future<void> restoreBook(
+    Map<String, Object?> book,
+    Map<String, List<Map<String, Object?>>> parts, {
+    required int folderId,
+    int? into,
+  }) async {
+    await _db.transaction((t) async {
+      final id =
+          into ??
+          await t.insert('books', {
+            for (final MapEntry(:key, :value) in book.entries)
+              if (_bookColumns.contains(key)) key: value,
+            'folder_id': folderId,
+          });
+      for (final table in into == null ? _bookParts : _bookParts.take(2)) {
+        for (final row in parts[table] ?? const <Map<String, Object?>>[]) {
+          if (into != null && table == 'notes') {
+            final same = await t.query(
+              'notes',
+              columns: ['id'],
+              where: 'book_id = ? AND page = ? AND text = ?',
+              whereArgs: [id, row['page'], row['text']],
+              limit: 1,
+            );
+            if (same.isNotEmpty) continue;
+          }
+          await t.insert(table, {
+            for (final column in _partColumns[table]!) column: row[column],
+            'book_id': id,
+          }, conflictAlgorithm: ConflictAlgorithm.ignore);
+        }
+      }
+    });
+    notifyListeners();
+  }
+
+  static const _bookColumns = {
+    'title',
+    'file',
+    'cover',
+    'pages',
+    'last_page',
+    'audio_page',
+    'audio_sentence',
+    'speed',
+    'added',
+    'opened',
+    'kind',
+    'direction',
+    'digest',
+  };
+  static const _partColumns = {
+    'bookmarks': ['page', 'created'],
+    'notes': ['page', 'text', 'created', 'edited'],
+    'chapters': ['title', 'page', 'level', 'source'],
+  };
 }

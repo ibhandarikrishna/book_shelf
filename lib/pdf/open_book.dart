@@ -5,32 +5,22 @@ import 'package:pdfrx/pdfrx.dart';
 
 import 'sentences.dart';
 
-/// An open PDF with small caches for its text and page pictures.
-class OpenBook {
-  OpenBook(this.document);
-
-  final PdfDocument document;
-  final _texts = <int, Future<PdfPageRawText?>>{};
+/// A book ready to be read, with a small cache of its page pictures.
+abstract class OpenBook {
   final _images = <(int, int), Future<ui.Image?>>{};
   bool _closed = false;
 
-  int get pageCount => document.pages.length;
-  PdfPage page(int number) => document.pages[number - 1];
+  int get pageCount;
 
-  Future<PdfPageRawText?> text(int number) =>
-      _cached(_texts, number, 24, () => page(number).loadText());
+  /// Width divided by height.
+  double aspectRatio(int number);
 
-  Future<List<Sentence>> sentences(int number) async {
-    final own = await text(number);
-    if (own == null) return [];
-    final edges = <String>{};
-    for (final n in [number - 2, number - 1, number + 1, number + 2]) {
-      if (n < 1 || n > pageCount) continue;
-      final other = await text(n);
-      if (other != null) edges.addAll(edgeLines(other));
-    }
-    return sentencesOf(own, neighbourEdges: edges);
-  }
+  /// Null for pages that do not come from a PDF.
+  PdfPage? pdfPage(int number) => null;
+
+  Future<List<Sentence>> sentences(int number) async => const [];
+
+  Future<ui.Image?> render(int number, int width);
 
   /// Returns a picture the caller owns and must dispose.
   Future<ui.Image?> image(int number, int width) async {
@@ -38,7 +28,7 @@ class OpenBook {
       _images,
       (number, width),
       6,
-      () => renderPage(page(number), width),
+      () => render(number, width),
       onEvict: (image) => image?.dispose(),
     );
     if (_closed || shared == null) return null;
@@ -51,26 +41,70 @@ class OpenBook {
       unawaited(f.then((i) => i?.dispose(), onError: (_) {}));
     }
     _images.clear();
+  }
+}
+
+class PdfBook extends OpenBook {
+  PdfBook(this.document);
+
+  final PdfDocument document;
+  final _texts = <int, Future<PdfPageRawText?>>{};
+
+  @override
+  int get pageCount => document.pages.length;
+
+  @override
+  PdfPage pdfPage(int number) => document.pages[number - 1];
+
+  @override
+  double aspectRatio(int number) {
+    final page = pdfPage(number);
+    return page.width / page.height;
+  }
+
+  @override
+  Future<ui.Image?> render(int number, int width) =>
+      renderPage(pdfPage(number), width);
+
+  Future<PdfPageRawText?> text(int number) =>
+      _cached(_texts, number, 24, () => pdfPage(number).loadText());
+
+  @override
+  Future<List<Sentence>> sentences(int number) async {
+    final own = await text(number);
+    if (own == null) return [];
+    final edges = <String>{};
+    for (final n in [number - 2, number - 1, number + 1, number + 2]) {
+      if (n < 1 || n > pageCount) continue;
+      final other = await text(n);
+      if (other != null) edges.addAll(edgeLines(other));
+    }
+    return sentencesOf(own, neighbourEdges: edges);
+  }
+
+  @override
+  Future<void> close() async {
+    await super.close();
     _texts.clear();
     await document.dispose();
   }
+}
 
-  Future<T> _cached<K, T>(
-    Map<K, Future<T>> cache,
-    K key,
-    int limit,
-    Future<T> Function() load, {
-    void Function(T)? onEvict,
-  }) {
-    final hit = cache.remove(key);
-    final value = hit ?? load();
-    cache[key] = value;
-    if (cache.length > limit) {
-      final old = cache.remove(cache.keys.first);
-      if (old != null && onEvict != null) unawaited(_evict(old, onEvict));
-    }
-    return value;
+Future<T> _cached<K, T>(
+  Map<K, Future<T>> cache,
+  K key,
+  int limit,
+  Future<T> Function() load, {
+  void Function(T)? onEvict,
+}) {
+  final hit = cache.remove(key);
+  final value = hit ?? load();
+  cache[key] = value;
+  if (cache.length > limit) {
+    final old = cache.remove(cache.keys.first);
+    if (old != null && onEvict != null) unawaited(_evict(old, onEvict));
   }
+  return value;
 }
 
 /// Waits a moment, so that callers already waiting can clone the value first.

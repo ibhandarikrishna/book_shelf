@@ -71,17 +71,19 @@ class _PagePictureState extends State<PagePicture> {
 
   @override
   Widget build(BuildContext context) {
-    final page = widget.book.page(widget.number);
+    final page = widget.book.pdfPage(widget.number);
     return Center(
       child: AspectRatio(
-        aspectRatio: page.width / page.height,
+        aspectRatio: widget.book.aspectRatio(widget.number),
         child: Semantics(
           label: 'Page ${widget.number}',
           image: true,
           child: _failed
               ? const Center(child: Text('This page could not be shown.'))
               : CustomPaint(
-                  foregroundPainter: _Highlights(page, widget.highlights),
+                  foregroundPainter: page == null
+                      ? null
+                      : _Highlights(page, widget.highlights),
                   child: RawImage(
                     image: _image,
                     fit: BoxFit.fill,

@@ -1,7 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:paper_curl/paper_curl.dart';
 
 import '../audio/narrator.dart';
 import '../audio/speech.dart';
@@ -9,6 +9,8 @@ import '../data/library.dart';
 import '../data/store.dart';
 import '../pdf/open_book.dart';
 import '../pdf/sentences.dart';
+import 'book_pages.dart';
+import 'bookcase.dart';
 import 'contents.dart';
 import 'dialogs.dart';
 import 'page_picture.dart';
@@ -20,12 +22,19 @@ class ReaderScreen extends StatefulWidget {
     required this.narrator,
     required this.book,
     required this.open,
+    this.slide = false,
   });
 
   final Library library;
   final Narrator narrator;
   final Book book;
   final OpenBook open;
+
+  /// Whether pages slide instead of curling.
+  final bool slide;
+
+  /// The setting that keeps [slide].
+  static const slideSetting = 'slide';
 
   @override
   State<ReaderScreen> createState() => _ReaderScreenState();
@@ -40,7 +49,13 @@ class _ReaderScreenState extends State<ReaderScreen>
   int get _id => widget.book.id;
 
   late int _page = widget.book.lastPage.clamp(1, _open.pageCount);
-  late final _curl = PageCurlController(initialPage: _page - 1);
+  late final _pages = BookPagesController(_page - 1);
+  late ReadingDirection _direction = widget.book.direction;
+  late bool _slide = widget.slide;
+
+  /// Comics are pictures, so they have no audio.
+  bool get _hasAudio => widget.book.kind == BookKind.pdf;
+
   final _zoom = TransformationController();
 
   List<Chapter> _chapters = const [];
@@ -62,14 +77,16 @@ class _ReaderScreenState extends State<ReaderScreen>
     WidgetsBinding.instance.addObserver(this);
     _store.addListener(_load);
     final book = widget.book;
-    // continue the audio mid-page only if the reader is still on that page
-    _narrator.openBook(
-      this,
-      page: _page,
-      sentence: book.audioPage == _page ? book.audioSentence : 0,
-      speed: book.speed,
-    );
-    _narrator.addListener(_followNarrator);
+    if (_hasAudio) {
+      // continue the audio mid-page only if the reader is still on that page
+      _narrator.openBook(
+        this,
+        page: _page,
+        sentence: book.audioPage == _page ? book.audioSentence : 0,
+        speed: book.speed,
+      );
+      _narrator.addListener(_followNarrator);
+    }
     _load();
   }
 
@@ -78,17 +95,20 @@ class _ReaderScreenState extends State<ReaderScreen>
     WidgetsBinding.instance.removeObserver(this);
     _store.removeListener(_load);
     _narrator.removeListener(_followNarrator);
-    unawaited(_narrator.closeBook().whenComplete(_open.close));
+    unawaited(
+      _hasAudio
+          ? _narrator.closeBook().whenComplete(_open.close)
+          : _open.close(),
+    );
     _zoom.dispose();
-    _curl.dispose();
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // pages do not curl while the screen is off, so catch up on return
-    if (state == AppLifecycleState.resumed && _curl.page != _page - 1) {
-      _curl.jumpToPage(_page - 1);
+    if (state == AppLifecycleState.resumed && _pages.page != _page - 1) {
+      _pages.jumpTo(_page - 1);
     }
   }
 
@@ -134,10 +154,10 @@ class _ReaderScreenState extends State<ReaderScreen>
       _show(page);
       final visible =
           WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
-      if (next && visible && _curl.page == page - 2 && !_curl.isTurning) {
-        _curl.nextPage();
+      if (next && visible && _pages.page == page - 2 && !_pages.isTurning) {
+        _pages.next();
       } else {
-        _curl.jumpToPage(page - 1);
+        _pages.jumpTo(page - 1);
       }
     } else {
       setState(() {});
@@ -158,15 +178,21 @@ class _ReaderScreenState extends State<ReaderScreen>
     final page = index + 1;
     if (page == _page) return;
     _show(page);
-    unawaited(_narrator.goToPage(page));
+    if (_hasAudio) unawaited(_narrator.goToPage(page));
   }
 
   void _jump(int page) {
     if (page == _page) return;
     _returnTo = _page;
     _show(page);
-    _curl.jumpToPage(page - 1);
-    unawaited(_narrator.goToPage(page));
+    _pages.jumpTo(page - 1);
+    if (_hasAudio) unawaited(_narrator.goToPage(page));
+  }
+
+  Future<void> _skipChapter(Future<void> Function() skip) async {
+    final from = _page;
+    await skip();
+    if (mounted && _page != from) setState(() => _returnTo = from);
   }
 
   void _resetZoom() {
@@ -176,12 +202,13 @@ class _ReaderScreenState extends State<ReaderScreen>
 
   void _tapped(double width) {
     if (_scale > 1) return;
-    if (_tapAt.dx < width * 0.2) {
-      _curl.previousPage();
-    } else if (_tapAt.dx > width * 0.8) {
-      _curl.nextPage();
-    } else {
+    final left = _tapAt.dx < width * 0.2, right = _tapAt.dx > width * 0.8;
+    if (_direction == ReadingDirection.vertical || !left && !right) {
       setState(() => _bars = !_bars);
+    } else if (right == (_direction == ReadingDirection.ltr)) {
+      _pages.next();
+    } else {
+      _pages.previous();
     }
   }
 
@@ -251,6 +278,69 @@ class _ReaderScreenState extends State<ReaderScreen>
     ),
   );
 
+  Future<void> _view() => showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (context) => StatefulBuilder(
+      builder: (context, refresh) {
+        void change(VoidCallback update) {
+          setState(() {
+            update();
+            _resetZoom();
+          });
+          refresh(() {});
+        }
+
+        return SafeArea(
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              const SheetHeading('Reading direction for this book'),
+              for (final direction in ReadingDirection.values)
+                ChoiceTile(
+                  label: direction.label,
+                  icon: switch (direction) {
+                    ReadingDirection.ltr => Icons.arrow_forward_rounded,
+                    ReadingDirection.rtl => Icons.arrow_back_rounded,
+                    ReadingDirection.vertical => Icons.arrow_downward_rounded,
+                  },
+                  chosen: _direction == direction,
+                  onTap: () {
+                    change(() => _direction = direction);
+                    _store.saveDirection(_id, direction);
+                  },
+                ),
+              const SheetHeading('Page turning for all books'),
+              for (final slide in [false, true])
+                ChoiceTile(
+                  label: slide ? 'Slide' : 'Curl',
+                  icon: slide
+                      ? Icons.swipe_rounded
+                      : Icons.auto_stories_rounded,
+                  chosen: _slide == slide,
+                  onTap: _direction == ReadingDirection.vertical
+                      ? null
+                      : () {
+                          change(() => _slide = slide);
+                          _store.saveSetting(
+                            ReaderScreen.slideSetting,
+                            '$slide',
+                          );
+                        },
+                ),
+              if (_direction == ReadingDirection.vertical)
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 4, 16, 16),
+                  child: Text('Not used while scrolling down.'),
+                ),
+            ],
+          ),
+        );
+      },
+    ),
+  );
+
   Future<void> _askPage() async {
     final text = await askText(
       context,
@@ -316,13 +406,22 @@ class _ReaderScreenState extends State<ReaderScreen>
   Widget build(BuildContext context) {
     final marked = _bookmarks.contains(_page);
     return Scaffold(
-      backgroundColor: const Color(0xFF1C2520),
+      backgroundColor: const Color(0xFF241810),
       appBar: !_bars
           ? null
           : AppBar(
-              backgroundColor: const Color(0xFF263B33),
-              foregroundColor: Colors.white,
-              title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+              backgroundColor: const Color(0xFF5C3A22),
+              foregroundColor: const Color(0xFFFFF6E3),
+              systemOverlayStyle: SystemUiOverlayStyle.light,
+              title: Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontFamily: handFont,
+                  color: Color(0xFFFFF6E3),
+                ),
+              ),
               actions: [
                 IconButton(
                   tooltip: marked ? 'Remove bookmark' : 'Add bookmark',
@@ -335,18 +434,23 @@ class _ReaderScreenState extends State<ReaderScreen>
                   onPressed: _addNote,
                 ),
                 IconButton(
+                  tooltip: 'Page turning and direction',
+                  icon: const Icon(Icons.menu_book_rounded),
+                  onPressed: _view,
+                ),
+                IconButton(
                   tooltip: 'Chapters, bookmarks and notes',
                   icon: const Icon(Icons.toc),
                   onPressed: _contents,
                 ),
               ],
             ),
-      body: SafeArea(child: _pages()),
+      body: SafeArea(child: _content()),
       bottomNavigationBar: _bars ? _controls() : null,
     );
   }
 
-  Widget _pages() {
+  Widget _content() {
     final screen = MediaQuery.sizeOf(context);
     final density = MediaQuery.devicePixelRatioOf(context);
     final base = (screen.shortestSide * density).round().clamp(600, 1600);
@@ -374,23 +478,25 @@ class _ReaderScreenState extends State<ReaderScreen>
                   final scale = _zoom.value.getMaxScaleOnAxis();
                   setState(() => _scale = scale < 1.05 ? 1 : scale);
                 },
-                child: PageCurlView(
-                  controller: _curl,
-                  itemCount: pageCount,
-                  pageColor: Colors.white,
-                  enableGestures:
-                      _curl.isTurning || (_scale == 1 && _fingers < 2),
+                child: BookPages(
+                  controller: _pages,
+                  pageCount: pageCount,
+                  aspectRatio: (index) => _open.aspectRatio(index + 1),
+                  direction: _direction,
+                  slide: _slide,
+                  pageColor: _hasAudio ? Colors.white : Colors.black,
+                  enabled: _scale == 1 && _fingers < 2,
                   onPageChanged: _turned,
-                  itemBuilder: (_, index) {
+                  pageBuilder: (_, index) {
                     final number = index + 1;
-                    final page = Stack(
+                    return Stack(
                       fit: StackFit.expand,
                       children: [
                         PagePicture(
                           book: _open,
                           number: number,
                           pixelWidth: number == _page ? sharp : base,
-                          highlights: number == _narrator.page
+                          highlights: _hasAudio && number == _narrator.page
                               ? _narrator.current?.rects ?? const []
                               : const [],
                         ),
@@ -418,11 +524,6 @@ class _ReaderScreenState extends State<ReaderScreen>
                             ),
                           ),
                       ],
-                    );
-                    // neighbouring pages lie underneath, out of sight
-                    return ExcludeSemantics(
-                      excluding: number != _page,
-                      child: page,
                     );
                   },
                 ),
@@ -452,136 +553,136 @@ class _ReaderScreenState extends State<ReaderScreen>
   }
 
   Widget _controls() {
-    final chapters = chapterPages;
-    final playing = _narrator.playing;
-    final theme = Theme.of(context);
+    final wood = Wood.of(context);
     return Container(
       decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.16),
-            blurRadius: 20,
-            offset: const Offset(0, -6),
-          ),
-        ],
+        color: wood.paper,
+        border: Border(top: BorderSide(color: wood.line, width: 1.4)),
       ),
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+          padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
           child: Column(
             mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                children: [
-                  Text(
-                    'PAGE',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      letterSpacing: 1.4,
-                      color: theme.colorScheme.onSurfaceVariant,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  Expanded(
-                    child: Slider(
-                      min: 1,
-                      max: pageCount < 2 ? 2 : pageCount.toDouble(),
-                      value: (_sliding ?? _page).toDouble(),
-                      semanticFormatterCallback: (v) => 'Page ${v.round()}',
-                      onChanged: pageCount < 2
-                          ? null
-                          : (v) => setState(() => _sliding = v.round()),
-                      onChangeEnd: (v) {
-                        setState(() => _sliding = null);
-                        _jump(v.round());
-                      },
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: _askPage,
-                    child: Text('${_sliding ?? _page} / $pageCount'),
-                  ),
-                ],
-              ),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  PopupMenuButton<double>(
-                    tooltip: 'Reading speed',
-                    initialValue: _narrator.speed,
-                    onSelected: _setSpeed,
-                    itemBuilder: (_) => [
-                      for (final speed in const [
-                        0.5,
-                        0.75,
-                        1.0,
-                        1.25,
-                        1.5,
-                        1.75,
-                        2.0,
-                      ])
-                        PopupMenuItem(value: speed, child: Text('${speed}x')),
-                    ],
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 9,
-                      ),
-                      decoration: BoxDecoration(
-                        color: theme.colorScheme.surfaceContainerHighest,
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: Text(
-                        '${_narrator.speed}×',
-                        style: theme.textTheme.labelLarge,
-                      ),
-                    ),
-                  ),
-                  if (chapters.isNotEmpty)
-                    IconButton(
-                      tooltip: 'Previous chapter',
-                      icon: const Icon(Icons.first_page_rounded),
-                      onPressed: _narrator.previousChapter,
-                    ),
-                  IconButton(
-                    tooltip: 'Previous sentence',
-                    icon: const Icon(Icons.skip_previous_rounded),
-                    onPressed: _narrator.skipToPrevious,
-                  ),
-                  const SizedBox(width: 4),
-                  IconButton.filled(
-                    tooltip: playing ? 'Pause' : 'Read aloud',
-                    iconSize: 30,
-                    icon: Icon(
-                      playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                    ),
-                    onPressed: playing ? _narrator.pause : _narrator.play,
-                  ),
-                  const SizedBox(width: 4),
-                  IconButton(
-                    tooltip: 'Next sentence',
-                    icon: const Icon(Icons.skip_next_rounded),
-                    onPressed: _narrator.skipToNext,
-                  ),
-                  if (chapters.isNotEmpty)
-                    IconButton(
-                      tooltip: 'Next chapter',
-                      icon: const Icon(Icons.last_page_rounded),
-                      onPressed: _narrator.nextChapter,
-                    ),
-                  IconButton(
-                    tooltip: 'Choose voice',
-                    icon: const Icon(Icons.record_voice_over_rounded),
-                    onPressed: _voices,
-                  ),
-                ],
-              ),
-            ],
+            children: [_pageSlider(), if (_hasAudio) _audioButtons()],
           ),
         ),
       ),
+    );
+  }
+
+  Widget _pageSlider() => Row(
+    children: [
+      Expanded(
+        child: Directionality(
+          textDirection: _direction == ReadingDirection.rtl
+              ? TextDirection.rtl
+              : TextDirection.ltr,
+          child: Slider(
+            min: 1,
+            max: pageCount < 2 ? 2 : pageCount.toDouble(),
+            value: (_sliding ?? _page).toDouble(),
+            activeColor: _accent,
+            inactiveColor: const Color(0x4D8E5D34),
+            semanticFormatterCallback: (v) => 'Page ${v.round()}',
+            onChanged: pageCount < 2
+                ? null
+                : (v) => setState(() => _sliding = v.round()),
+            onChangeEnd: (v) {
+              setState(() => _sliding = null);
+              _jump(v.round());
+            },
+          ),
+        ),
+      ),
+      TextButton(
+        style: TextButton.styleFrom(foregroundColor: Wood.ink),
+        onPressed: _askPage,
+        child: Text('${_sliding ?? _page} / $pageCount'),
+      ),
+    ],
+  );
+
+  static const _accent = Color(0xFF7C3B14);
+
+  /// Every button gets an equal share of the width, so the row always fits.
+  Widget _audioButtons() {
+    final playing = _narrator.playing;
+    Widget button(String tooltip, IconData icon, VoidCallback onPressed) =>
+        IconButton(
+          tooltip: tooltip,
+          color: Wood.ink,
+          padding: EdgeInsets.zero,
+          icon: Icon(icon),
+          onPressed: onPressed,
+        );
+    return Row(
+      children: [
+        for (final child in [
+          PopupMenuButton<double>(
+            tooltip: 'Reading speed',
+            initialValue: _narrator.speed,
+            onSelected: _setSpeed,
+            itemBuilder: (_) => [
+              for (final speed in const [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0])
+                PopupMenuItem(value: speed, child: Text('${speed}x')),
+            ],
+            child: SizedBox(
+              height: 48,
+              child: Center(
+                child: FittedBox(
+                  child: Text(
+                    '${_narrator.speed}×',
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: Wood.ink,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          if (chapterPages.isNotEmpty)
+            button(
+              'Previous chapter',
+              Icons.first_page_rounded,
+              () => _skipChapter(_narrator.previousChapter),
+            ),
+          button(
+            'Previous sentence',
+            Icons.skip_previous_rounded,
+            _narrator.skipToPrevious,
+          ),
+          IconButton.filled(
+            tooltip: playing ? 'Pause' : 'Read aloud',
+            style: IconButton.styleFrom(
+              backgroundColor: _accent,
+              foregroundColor: const Color(0xFFFFF6E3),
+            ),
+            padding: EdgeInsets.zero,
+            iconSize: 30,
+            icon: Icon(
+              playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+            ),
+            onPressed: playing ? _narrator.pause : _narrator.play,
+          ),
+          button(
+            'Next sentence',
+            Icons.skip_next_rounded,
+            _narrator.skipToNext,
+          ),
+          if (chapterPages.isNotEmpty)
+            button(
+              'Next chapter',
+              Icons.last_page_rounded,
+              () => _skipChapter(_narrator.nextChapter),
+            ),
+          button('Choose voice', Icons.record_voice_over_rounded, _voices),
+        ])
+          Expanded(child: Center(child: child)),
+      ],
     );
   }
 }

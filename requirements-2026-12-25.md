@@ -1,6 +1,6 @@
 # Book Shelf: Requirements
 
-**Status:** Build plan steps 1 to 4 are built and tested on an emulator; testing on a real phone with real books is next
+**Status:** Build plan steps 1 to 5 are built and tested on an emulator; testing on a real phone with real books is next
 **Date:** 2026-12-25
 
 ## 1. Goal
@@ -148,8 +148,8 @@ DRM-protected books, such as most purchased Kindle books, cannot be opened.
 | Printed contents pages have many layouts | Some chapters may be missed or point to the wrong page | Prefer the built-in outline; check titles on the target page; allow corrections |
 | Android has no built-in pause for speech | Resume may be imprecise | Speak sentence by sentence and save the position |
 | Voice quality differs between phones | May sound robotic | Voice picker; natural voice as an upgrade |
-| RAR is a proprietary format | CBR and RAR support may be harder than CBZ and ZIP | Choose a library after PDFs work; converting to CBZ is the fallback |
-| Forgotten app-lock password | Reader is locked out, with no account to reset it | Decide on a recovery method, such as fingerprint or the phone's PIN, before building it |
+| RAR is a proprietary format | A few old or unusual RAR files cannot be opened | `koni_rar` reads RAR 4 and 5; converting to CBZ is the fallback |
+| Forgotten app-lock password | Reader is locked out, with no account to reset it | The phone's fingerprint, face or PIN also unlocks the app. A phone without any of these gets a warning before the lock is turned on |
 | Page curl on large PDF pages | May stutter | Prepare nearby pages in advance; test early on a real phone |
 
 ## 6. Data stored on the device
@@ -168,6 +168,9 @@ DRM-protected books, such as most purchased Kindle books, cannot be opened.
 | Audiobook voice | **Phone's built-in voice first** | A natural on-device voice (Piper or Kokoro) can come later. Cloud voices are ruled out because they need internet |
 | Scanned books | **No OCR for now** | Reading normal PDFs aloud comes first. If the user's books turn out to be scans, OCR gets planned then |
 | Audience | **Personal use, no login** | Installed directly on the phone; no store listing needed |
+| Forgotten app password | **Unlock with the phone's own lock** | Fingerprint, face or PIN. The lock keeps people out of the app; it does not encrypt the books |
+| Covers on the shelf | **A mix of full covers and spines** | About half the books face out; every spine carries a small cover |
+| Backup | **One file, saved where the user chooses** | Holds books, notes, bookmarks and positions. Restoring only adds what is missing |
 | SideBooks features | **Include all five** | Curl or slide, folder categories with distinct shelf accents, reading direction, app lock, comic files |
 
 ## 8. Proposed technology
@@ -178,6 +181,8 @@ DRM-protected books, such as most purchased Kindle books, cannot be opened.
 | Built-in voice | `flutter_tts` | Android, iOS and macOS. Word progress needs Android 8 or newer |
 | Page curl | `paper_curl` | In use; works with a 1,000-page PDF on an emulator |
 | Lock-screen controls | `audio_service` | In use; works with the screen off on an emulator |
+| Comics | `archive` for CBZ and ZIP, `koni_rar` for CBR and RAR | MIT licences, no native code. Works with small test files on an emulator |
+| App lock | `local_auth` for the phone's own lock | In use; works with a PIN on an emulator |
 | Database | SQLite through `sqflite` | In use; simpler than `drift` for this app |
 | Natural voice (later) | `sherpa_onnx` | Works offline; voice sizes, licences and speed still to be checked |
 

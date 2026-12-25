@@ -242,7 +242,7 @@ List<ShelfRow> arrangeShelves(
   final reserve = look.decor.map((d) => d.width).reduce(math.min) + _gap;
   final cats = look.decor.where((d) => d.height < 60);
   final rows = <ShelfRow>[];
-  var next = 0, decorTurn = 0;
+  var next = 0, decorTurn = 0, step = 0;
 
   SpinePiece spine(Book book) => SpinePiece(
     book,
@@ -267,44 +267,59 @@ List<ShelfRow> arrangeShelves(
       return false;
     }
 
-    if (rows.isEmpty) {
+    bool addFace() {
+      if (faceWidth > left) return false;
       row.add([FacePiece(books[next++], faceWidth)]);
       left -= faceWidth + _gap;
+      return true;
     }
-    var stackNext = rows.length.isOdd;
-    while (next < books.length) {
-      final before = next;
-      final stack = stackNext && books.length - next >= 4;
-      final room =
-          left - (stack ? stackWidth + _gap : 0) - (width > 240 ? reserve : 0);
+
+    bool addSpines() {
+      final room = left - (width > 240 ? reserve : 0);
       final group = <ShelfPiece>[];
       var used = 0.0;
-      while (next < books.length && group.length < 5) {
+      while (next < books.length && group.length < 4) {
         final piece = spine(books[next]);
         if (used + piece.width > room) break;
         group.add(piece);
         used += piece.width;
         next++;
       }
-      if (group.isNotEmpty) {
-        row.add(group);
-        left -= used + _gap;
+      if (group.isEmpty) return false;
+      row.add(group);
+      left -= used + _gap;
+      return true;
+    }
+
+    bool addStack() {
+      if (books.length - next < 2) return addSpines();
+      if (stackWidth > left) return false;
+      row.add([
+        StackPiece(
+          books.sublist(next, next + 2),
+          cats.firstOrNull ?? Decor.calicoCat,
+          stackWidth,
+        ),
+      ]);
+      left -= stackWidth + _gap;
+      next += 2;
+      return true;
+    }
+
+    while (next < books.length) {
+      final fits = switch (_mix[step % _mix.length]) {
+        _Step.face => addFace(),
+        _Step.spines => addSpines(),
+        _Step.stack => addStack(),
+        // a full shelf simply goes without
+        _Step.decor => addDecor() || true,
+      };
+      if (!fits) {
+        // a piece that never fits must not block the next shelf
+        if (row.isEmpty) step++;
+        break;
       }
-      if (stack && books.length - next >= 2 && left >= stackWidth) {
-        row.add([
-          StackPiece(
-            books.sublist(next, next + 2),
-            cats.firstOrNull ?? Decor.calicoCat,
-            stackWidth,
-          ),
-        ]);
-        left -= stackWidth + _gap;
-        next += 2;
-      } else if (next > before) {
-        addDecor();
-      }
-      stackNext = !stackNext;
-      if (next == before) break;
+      step++;
     }
     if (row.isEmpty) {
       // too narrow for even one spine at this text size
@@ -334,6 +349,21 @@ List<ShelfRow> arrangeShelves(
   }
   return rows;
 }
+
+enum _Step { face, spines, stack, decor }
+
+/// About half the books show their cover.
+const _mix = [
+  _Step.face,
+  _Step.spines,
+  _Step.decor,
+  _Step.face,
+  _Step.face,
+  _Step.decor,
+  _Step.face,
+  _Step.stack,
+  _Step.decor,
+];
 
 const _leanAngle = 0.1;
 
@@ -649,7 +679,7 @@ class _CrownPainter extends CustomPainter {
     _paintWall(canvas, Rect.fromLTRB(_post, top, w - _post, h), wood);
     _paintPost(canvas, Rect.fromLTRB(0, top, _post, h), wood, 21);
     _paintPost(canvas, Rect.fromLTRB(w - _post, top, w, h), wood, 22);
-    _paintBoard(canvas, Rect.fromLTWH(-3, top, w + 6, 24), wood, 23);
+    _paintBoard(canvas, Rect.fromLTWH(0, top, w, 24), wood, 23);
   }
 }
 
@@ -1009,6 +1039,7 @@ class _BookButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Semantics(
+    container: true,
     button: true,
     label: '${book.title}, ${(book.progress * 100).round()} percent read',
     onTap: () => onOpen(book),

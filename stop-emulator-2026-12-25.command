@@ -1,6 +1,7 @@
 #!/bin/zsh
-# Double-click to turn off the virtual Android phone and the build tools that
-# run from the external drive. It does not eject the drive; do that in Finder.
+# Double-click to turn off the virtual Android phone, the virtual Samsung tablet
+# and the build tools that run from the external drive. It does not eject the
+# drive; do that in Finder.
 cd ~
 DRIVE=/Volumes/mac_data
 ADB=$DRIVE/andriod_sdk/sdk/platform-tools/adb
@@ -28,14 +29,14 @@ if [[ -d $DRIVE ]] && pgrep -f "$BUILDS" > /dev/null; then
 fi
 
 if pgrep -f "$EMULATOR" > /dev/null; then
-  echo "Turning off the virtual phone..."
+  echo "Turning off the virtual devices..."
   phones=($($ADB devices 2>/dev/null | awk '/^emulator-/ {print $1}'))
   for phone in $phones; do
     $ADB -s $phone shell reboot -p > /dev/null 2>&1 &!
   done
   if ! gone "$EMULATOR" 45; then
     kill $(pgrep -f "$EMULATOR")
-    gone "$EMULATOR" 25 || stop "The virtual phone did not turn off. Close its window, then try again."
+    gone "$EMULATOR" 25 || stop "A virtual device did not turn off. Close its window, then try again."
   fi
 fi
 gone "$HELPERS" 10 || kill $(pgrep -f "$HELPERS")
@@ -52,7 +53,7 @@ fi
 
 [[ -x $ADB ]] && $ADB kill-server 2>/dev/null
 
-echo "\nThe virtual phone and build tools are off."
+echo "\nThe virtual devices and build tools are off."
 [[ -d $DRIVE ]] || exit 0
 
 sleep 1

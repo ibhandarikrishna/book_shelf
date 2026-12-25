@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -9,9 +10,12 @@ import 'package:pdfrx/pdfrx.dart';
 
 import 'audio/narrator.dart';
 import 'audio/speech.dart';
+import 'data/app_lock.dart';
 import 'data/library.dart';
 import 'data/store.dart';
+import 'ui/lock_screen.dart';
 import 'ui/shelf.dart';
+import 'ui/theme.dart';
 
 final _messenger = GlobalKey<ScaffoldMessengerState>();
 
@@ -40,7 +44,16 @@ Future<void> main() async {
   );
   await _restoreVoice(store, narrator);
 
-  runApp(BookShelfApp(library: Library(store, folder), narrator: narrator));
+  final lock = AppLock(store, PhoneOwnerCheck());
+  await lock.load();
+
+  runApp(
+    BookShelfApp(
+      library: Library(store, folder),
+      narrator: narrator,
+      lock: lock,
+    ),
+  );
 }
 
 /// Pauses for calls, other audio and unplugged headphones.
@@ -75,104 +88,78 @@ Future<void> _restoreVoice(Store store, Narrator narrator) async {
   }
 }
 
-class BookShelfApp extends StatelessWidget {
+class BookShelfApp extends StatefulWidget {
   const BookShelfApp({
     super.key,
     required this.library,
     required this.narrator,
+    required this.lock,
   });
 
   final Library library;
   final Narrator narrator;
+  final AppLock lock;
 
   @override
-  Widget build(BuildContext context) {
-    ThemeData theme(Brightness brightness) {
-      final surface = brightness == Brightness.light
-          ? const Color(0xFFF6F1E7)
-          : const Color(0xFF1C2520);
-      final primary = brightness == Brightness.light
-          ? const Color(0xFF355B50)
-          : const Color(0xFFAAC9B6);
-      final scheme =
-          ColorScheme.fromSeed(
-            seedColor: const Color(0xFF355B50),
-            brightness: brightness,
-          ).copyWith(
-            primary: primary,
-            onPrimary: brightness == Brightness.light
-                ? Colors.white
-                : const Color(0xFF1C2520),
-            surface: surface,
-            onSurface: brightness == Brightness.light
-                ? const Color(0xFF283B34)
-                : const Color(0xFFF6F1E7),
-            onSurfaceVariant: brightness == Brightness.light
-                ? const Color(0xFF58655D)
-                : const Color(0xFFD1D8D0),
-            surfaceContainerHighest: brightness == Brightness.light
-                ? const Color(0xFFE4E8DE)
-                : const Color(0xFF2C3933),
-          );
-      final base = ThemeData(
-        useMaterial3: true,
-        colorScheme: scheme,
-        brightness: brightness,
-      );
-      return base.copyWith(
-        scaffoldBackgroundColor: surface,
-        appBarTheme: AppBarTheme(
-          backgroundColor: surface,
-          foregroundColor: scheme.onSurface,
-          surfaceTintColor: Colors.transparent,
-          elevation: 0,
-          scrolledUnderElevation: 0,
-          centerTitle: false,
-          titleTextStyle: base.textTheme.titleLarge?.copyWith(
-            fontWeight: FontWeight.w600,
-            letterSpacing: -0.3,
-          ),
-        ),
-        inputDecorationTheme: InputDecorationTheme(
-          filled: true,
-          fillColor: scheme.surfaceContainerHighest,
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(18),
-            borderSide: BorderSide.none,
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(18),
-            borderSide: BorderSide.none,
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(18),
-            borderSide: BorderSide(color: scheme.primary, width: 1.5),
-          ),
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 18,
-            vertical: 15,
-          ),
-        ),
-        textTheme: base.textTheme.copyWith(
-          headlineMedium: base.textTheme.headlineMedium?.copyWith(
-            fontSize: 34,
-            fontWeight: FontWeight.w600,
-            letterSpacing: -1.2,
-          ),
-          titleLarge: base.textTheme.titleLarge?.copyWith(
-            fontWeight: FontWeight.w600,
-            letterSpacing: -0.3,
-          ),
-        ),
-      );
-    }
+  State<BookShelfApp> createState() => _BookShelfAppState();
+}
 
-    return MaterialApp(
-      title: 'Book Shelf',
-      scaffoldMessengerKey: _messenger,
-      theme: theme(Brightness.light),
-      darkTheme: theme(Brightness.dark),
-      home: ShelfScreen(library: library, narrator: narrator),
-    );
+/// Listens before the app's own navigator does, so that the back button cannot
+/// close pages behind the lock.
+class _BookShelfAppState extends State<BookShelfApp>
+    with WidgetsBindingObserver {
+  AppLock get _lock => widget.lock;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
   }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    switch (state) {
+      case AppLifecycleState.resumed:
+        _lock.returned();
+      case AppLifecycleState.hidden || AppLifecycleState.paused:
+        _lock.left();
+      case AppLifecycleState.inactive || AppLifecycleState.detached:
+        break;
+    }
+  }
+
+  @override
+  Future<bool> didPopRoute() async {
+    if (!_lock.locked) return false;
+    await SystemNavigator.pop();
+    return true;
+  }
+
+  @override
+  bool handleStartBackGesture(PredictiveBackEvent backEvent) => _lock.locked;
+
+  @override
+  void handleCommitBackGesture() {
+    if (_lock.locked) SystemNavigator.pop();
+  }
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    title: 'Book Shelf',
+    scaffoldMessengerKey: _messenger,
+    theme: bookShelfTheme(Brightness.light),
+    darkTheme: bookShelfTheme(Brightness.dark),
+    builder: (_, child) => LockGate(lock: _lock, child: child!),
+    home: ShelfScreen(
+      library: widget.library,
+      narrator: widget.narrator,
+      lock: _lock,
+    ),
+  );
 }

@@ -3,8 +3,8 @@ import 'package:book_shelf/pdf/open_book.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pdfrx/pdfrx.dart';
 
-Future<OpenBook> open(String name) async {
-  final book = OpenBook(await PdfDocument.openFile('test/fixtures/$name.pdf'));
+Future<PdfBook> open(String name) async {
+  final book = PdfBook(await PdfDocument.openFile('test/fixtures/$name.pdf'));
   addTearDown(book.close);
   return book;
 }

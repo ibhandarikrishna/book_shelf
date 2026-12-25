@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:book_shelf/audio/narrator.dart';
 import 'package:book_shelf/audio/speech.dart';
+import 'package:book_shelf/data/app_lock.dart';
 import 'package:book_shelf/data/library.dart';
 import 'package:book_shelf/data/store.dart';
 import 'package:book_shelf/ui/bookcase.dart';
@@ -26,6 +27,14 @@ class _SilentSpeech implements SpeechEngine {
 
   @override
   Future<void> setVoice(Voice voice) async {}
+}
+
+class _NoOwnerCheck implements OwnerCheck {
+  @override
+  Future<bool> get available async => false;
+
+  @override
+  Future<bool> confirm() async => false;
 }
 
 void main() {
@@ -65,13 +74,14 @@ void main() {
         home: ShelfScreen(
           library: Library(store, folder),
           narrator: Narrator(_SilentSpeech()),
+          lock: AppLock(store, _NoOwnerCheck()),
         ),
       ),
     );
     await settle(tester);
 
     expect(find.text('Your shelves are waiting'), findsOneWidget);
-    expect(find.text('Add PDFs to a shelf'), findsOneWidget);
+    expect(find.text('Add books to a shelf'), findsOneWidget);
     expect(find.text('A shelf of your own'), findsNothing);
   });
 
@@ -111,6 +121,7 @@ void main() {
         home: ShelfScreen(
           library: Library(store, folder),
           narrator: Narrator(_SilentSpeech()),
+          lock: AppLock(store, _NoOwnerCheck()),
         ),
       ),
     );
@@ -167,6 +178,7 @@ void main() {
         home: ShelfScreen(
           library: Library(store, folder),
           narrator: Narrator(_SilentSpeech()),
+          lock: AppLock(store, _NoOwnerCheck()),
         ),
       ),
     );
@@ -269,6 +281,7 @@ void main() {
         home: ShelfScreen(
           library: Library(store, folder),
           narrator: Narrator(_SilentSpeech()),
+          lock: AppLock(store, _NoOwnerCheck()),
         ),
       ),
     );
@@ -325,7 +338,10 @@ void main() {
 
     final store = await Store.open(path, factory: databaseFactoryFfi);
     addTearDown(store.close);
-    expect((await store.books()).single.folderId, 1);
+    final book = (await store.books()).single;
+    expect(book.folderId, 1);
+    expect(book.kind, BookKind.pdf);
+    expect(book.direction, ReadingDirection.ltr);
     expect((await store.folders()).single.name, 'Unsorted');
   });
 }
