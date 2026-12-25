@@ -14,6 +14,7 @@ flutter test                 # run all tests
 flutter run                  # run on a connected phone
 flutter build apk --release --target-platform android-arm64
 flutter clean                # frees about 1 GB of build files
+swift tool/generate_app_icons.swift # regenerate platform icons from assets/icon.png
 ```
 
 `tool/make_test_pdfs.py` creates the PDFs in `test/fixtures`.

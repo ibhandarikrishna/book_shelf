@@ -40,26 +40,33 @@ void main() {
   }
 
   testWidgets('shows a welcoming empty library state', (tester) async {
-    final folder = await Directory.systemTemp.createTemp('book_shelf_test');
-    final store = await Store.open(
-      inMemoryDatabasePath,
-      factory: databaseFactoryFfiNoIsolate,
+    final setup = await tester.runAsync(
+      () async => (
+        folder: await Directory.systemTemp.createTemp('book_shelf_test'),
+        store: await Store.open(
+          inMemoryDatabasePath,
+          factory: databaseFactoryFfiNoIsolate,
+        ),
+      ),
     );
+    if (setup == null) throw StateError('Unable to prepare shelf test data.');
+    final folder = setup.folder;
+    final store = setup.store;
     addTearDown(() async {
-      await store.close();
-      await folder.delete(recursive: true);
+      await tester.runAsync(() async {
+        await store.close();
+        await folder.delete(recursive: true);
+      });
     });
 
-    await tester.runAsync(() async {
-      await tester.pumpWidget(
-        MaterialApp(
-          home: ShelfScreen(
-            library: Library(store, folder),
-            narrator: Narrator(_SilentSpeech()),
-          ),
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ShelfScreen(
+          library: Library(store, folder),
+          narrator: Narrator(_SilentSpeech()),
         ),
-      );
-    });
+      ),
+    );
     await settle(tester);
 
     expect(find.text('A shelf of your own'), findsOneWidget);
@@ -69,33 +76,42 @@ void main() {
   testWidgets('shows imported books in the responsive library grid', (
     tester,
   ) async {
-    final folder = await Directory.systemTemp.createTemp('book_shelf_test');
-    final store = await Store.open(
-      inMemoryDatabasePath,
-      factory: databaseFactoryFfiNoIsolate,
+    final setup = await tester.runAsync(
+      () async => (
+        folder: await Directory.systemTemp.createTemp('book_shelf_test'),
+        store: await Store.open(
+          inMemoryDatabasePath,
+          factory: databaseFactoryFfiNoIsolate,
+        ),
+      ),
     );
+    if (setup == null) throw StateError('Unable to prepare shelf test data.');
+    final folder = setup.folder;
+    final store = setup.store;
     addTearDown(() async {
-      await store.close();
-      await folder.delete(recursive: true);
+      await tester.runAsync(() async {
+        await store.close();
+        await folder.delete(recursive: true);
+      });
     });
-    await store.addBook(
-      title: 'The Little Prince',
-      file: 'book.pdf',
-      cover: 'missing-cover.png',
-      pages: 96,
-      chapters: const [],
+    await tester.runAsync(
+      () => store.addBook(
+        title: 'The Little Prince',
+        file: 'book.pdf',
+        cover: 'missing-cover.png',
+        pages: 96,
+        chapters: const [],
+      ),
     );
 
-    await tester.runAsync(() async {
-      await tester.pumpWidget(
-        MaterialApp(
-          home: ShelfScreen(
-            library: Library(store, folder),
-            narrator: Narrator(_SilentSpeech()),
-          ),
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ShelfScreen(
+          library: Library(store, folder),
+          narrator: Narrator(_SilentSpeech()),
         ),
-      );
-    });
+      ),
+    );
     await settle(tester);
 
     expect(find.text('Your books'), findsOneWidget);

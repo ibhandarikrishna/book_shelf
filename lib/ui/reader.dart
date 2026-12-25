@@ -316,11 +316,11 @@ class _ReaderScreenState extends State<ReaderScreen>
   Widget build(BuildContext context) {
     final marked = _bookmarks.contains(_page);
     return Scaffold(
-      backgroundColor: const Color(0xFF24211F),
+      backgroundColor: const Color(0xFF1C2520),
       appBar: !_bars
           ? null
           : AppBar(
-              backgroundColor: const Color(0xFF292522),
+              backgroundColor: const Color(0xFF263B33),
               foregroundColor: Colors.white,
               title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
               actions: [

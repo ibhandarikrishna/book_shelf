@@ -25,6 +25,7 @@ class _ShelfScreenState extends State<ShelfScreen> {
   List<Book>? _books;
   ShelfSort _sort = ShelfSort.recent;
   String _search = '';
+  final _searchController = TextEditingController();
   String? _busy;
 
   @override
@@ -37,6 +38,7 @@ class _ShelfScreenState extends State<ShelfScreen> {
   @override
   void dispose() {
     _library.store.removeListener(_load);
+    _searchController.dispose();
     super.dispose();
   }
 
@@ -167,11 +169,13 @@ class _ShelfScreenState extends State<ShelfScreen> {
   Widget build(BuildContext context) {
     final books = _books;
     return Scaffold(
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _busy == null ? _add : null,
-        icon: const Icon(Icons.add),
-        label: const Text('Add PDFs'),
-      ),
+      floatingActionButton: books?.isNotEmpty == true || _search.isNotEmpty
+          ? FloatingActionButton.extended(
+              onPressed: _busy == null ? _add : null,
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('Add PDFs'),
+            )
+          : null,
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
@@ -217,9 +221,16 @@ class _ShelfScreenState extends State<ShelfScreen> {
                     padding: const EdgeInsets.fromLTRB(20, 8, 20, 112),
                     sliver: SliverLayoutBuilder(
                       builder: (context, constraints) {
-                        final columns = (constraints.crossAxisExtent / 190)
-                            .floor()
-                            .clamp(2, 6);
+                        final textScale = MediaQuery.textScalerOf(context)
+                            .scale(1);
+                        final columns =
+                            (constraints.crossAxisExtent /
+                                    (textScale > 1.3 ? 280 : 190))
+                                .floor()
+                                .clamp(1, 6);
+                        final itemWidth =
+                            (constraints.crossAxisExtent - (columns - 1) * 20) /
+                            columns;
                         return SliverGrid.builder(
                           itemCount: books.length,
                           gridDelegate:
@@ -227,7 +238,8 @@ class _ShelfScreenState extends State<ShelfScreen> {
                                 crossAxisCount: columns,
                                 crossAxisSpacing: 20,
                                 mainAxisSpacing: 28,
-                                childAspectRatio: 0.54,
+                                mainAxisExtent:
+                                    itemWidth / 0.70 + 72 * textScale + 36,
                               ),
                           itemBuilder: (context, index) => _BookCard(
                             book: books[index],
@@ -249,58 +261,72 @@ class _ShelfScreenState extends State<ShelfScreen> {
   }
 
   Widget _header() => Padding(
-    padding: const EdgeInsets.fromLTRB(24, 26, 16, 8),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
+    padding: const EdgeInsets.fromLTRB(24, 20, 18, 8),
+    child: Column(
       children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'BOOK SHELF',
-                style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                  color: Theme.of(context).colorScheme.primary,
-                  letterSpacing: 2.2,
-                  fontWeight: FontWeight.w700,
+        Align(
+          alignment: AlignmentDirectional.centerEnd,
+          child: PopupMenuButton<ShelfSort>(
+            tooltip: 'Sort books',
+            initialValue: _sort,
+            onSelected: (sort) {
+              setState(() => _sort = sort);
+              _load();
+            },
+            itemBuilder: (_) => const [
+              PopupMenuItem(
+                value: ShelfSort.recent,
+                child: Text('Recently read'),
+              ),
+              PopupMenuItem(value: ShelfSort.title, child: Text('Title')),
+              PopupMenuItem(value: ShelfSort.added, child: Text('Date added')),
+            ],
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Icon(
+                  Icons.tune_rounded,
+                  color: Theme.of(context).colorScheme.onSurface,
                 ),
               ),
-              const SizedBox(height: 5),
-              Text(
-                'Library',
-                style: Theme.of(context).textTheme.headlineMedium,
-              ),
-            ],
+            ),
           ),
         ),
-        PopupMenuButton<ShelfSort>(
-          tooltip: 'Sort books',
-          initialValue: _sort,
-          onSelected: (sort) {
-            setState(() => _sort = sort);
-            _load();
-          },
-          itemBuilder: (_) => const [
-            PopupMenuItem(
-              value: ShelfSort.recent,
-              child: Text('Recently read'),
-            ),
-            PopupMenuItem(value: ShelfSort.title, child: Text('Title')),
-            PopupMenuItem(value: ShelfSort.added, child: Text('Date added')),
-          ],
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.surfaceContainerHighest,
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Icon(
-                Icons.tune_rounded,
-                color: Theme.of(context).colorScheme.onSurface,
+        const SizedBox(height: 4),
+        Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Your reading nook',
+                    style: Theme.of(context).textTheme.headlineMedium
+                        ?.copyWith(fontSize: 32),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'A place for the books you love.',
+                    maxLines: 2,
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
               ),
             ),
-          ),
+            const SizedBox(width: 8),
+            Image.asset(
+              'assets/book_shelf_icon.png',
+              width: 92,
+              height: 92,
+              excludeFromSemantics: true,
+            ),
+          ],
         ),
       ],
     ),
@@ -309,13 +335,25 @@ class _ShelfScreenState extends State<ShelfScreen> {
   Widget _searchField() => Padding(
     padding: const EdgeInsets.fromLTRB(24, 12, 24, 16),
     child: TextField(
+      controller: _searchController,
       textInputAction: TextInputAction.search,
-      decoration: const InputDecoration(
+      decoration: InputDecoration(
         hintText: 'Search your books',
-        prefixIcon: Icon(Icons.search_rounded),
+        prefixIcon: const Icon(Icons.search_rounded),
+        suffixIcon: _search.isEmpty
+            ? null
+            : IconButton(
+                tooltip: 'Clear search',
+                icon: const Icon(Icons.close_rounded),
+                onPressed: () {
+                  _searchController.clear();
+                  setState(() => _search = '');
+                  _load();
+                },
+              ),
       ),
       onChanged: (value) {
-        _search = value.trim();
+        setState(() => _search = value.trim());
         _load();
       },
     ),
@@ -377,6 +415,17 @@ class _ShelfScreenState extends State<ShelfScreen> {
             icon: const Icon(Icons.add_rounded),
             label: const Text('Add your first book'),
           ),
+        ] else ...[
+          const SizedBox(height: 16),
+          TextButton.icon(
+            onPressed: () {
+              _searchController.clear();
+              setState(() => _search = '');
+              _load();
+            },
+            icon: const Icon(Icons.close_rounded),
+            label: const Text('Clear search'),
+          ),
         ],
       ],
     ),
@@ -385,7 +434,7 @@ class _ShelfScreenState extends State<ShelfScreen> {
   Widget _continueReading(Book book) => Padding(
     padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
     child: Material(
-      color: const Color(0xFF292522),
+      color: const Color(0xFF263B33),
       borderRadius: BorderRadius.circular(24),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -416,7 +465,7 @@ class _ShelfScreenState extends State<ShelfScreen> {
                     Text(
                       'PICK UP WHERE YOU LEFT OFF',
                       style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: const Color(0xFFE0B6A1),
+                        color: const Color(0xFFE7B85F),
                         letterSpacing: 1.2,
                         fontWeight: FontWeight.w700,
                       ),
@@ -435,7 +484,7 @@ class _ShelfScreenState extends State<ShelfScreen> {
                     Text(
                       'Page ${book.lastPage} of ${book.pages}',
                       style: Theme.of(context).textTheme.bodySmall
-                          ?.copyWith(color: Colors.white70),
+                          ?.copyWith(color: const Color(0xFFD1D8D0)),
                     ),
                     const SizedBox(height: 10),
                     ClipRRect(
@@ -444,7 +493,7 @@ class _ShelfScreenState extends State<ShelfScreen> {
                         value: book.progress,
                         minHeight: 4,
                         backgroundColor: Colors.white24,
-                        color: const Color(0xFFE0B6A1),
+                        color: const Color(0xFFE7B85F),
                       ),
                     ),
                   ],
@@ -479,13 +528,15 @@ class _BookCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final textScale = MediaQuery.textScalerOf(context).scale(1);
     return Semantics(
       button: true,
       label: '${book.title}, ${(book.progress * 100).round()} percent read',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(
+          AspectRatio(
+            aspectRatio: 0.70,
             child: Material(
               color: theme.colorScheme.surfaceContainerHighest,
               borderRadius: BorderRadius.circular(14),
@@ -533,7 +584,7 @@ class _BookCard extends StatelessWidget {
           const SizedBox(height: 10),
           Text(
             book.title,
-            maxLines: 2,
+            maxLines: textScale > 1.3 ? 3 : 2,
             overflow: TextOverflow.ellipsis,
             style: theme.textTheme.titleSmall?.copyWith(
               fontWeight: FontWeight.w600,

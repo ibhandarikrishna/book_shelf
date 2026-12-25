@@ -89,12 +89,31 @@ class BookShelfApp extends StatelessWidget {
   Widget build(BuildContext context) {
     ThemeData theme(Brightness brightness) {
       final surface = brightness == Brightness.light
-          ? const Color(0xFFFAF8F5)
-          : const Color(0xFF181715);
-      final scheme = ColorScheme.fromSeed(
-        seedColor: const Color(0xFF8C5747),
-        brightness: brightness,
-      ).copyWith(surface: surface);
+          ? const Color(0xFFF6F1E7)
+          : const Color(0xFF1C2520);
+      final primary = brightness == Brightness.light
+          ? const Color(0xFF355B50)
+          : const Color(0xFFAAC9B6);
+      final scheme =
+          ColorScheme.fromSeed(
+            seedColor: const Color(0xFF355B50),
+            brightness: brightness,
+          ).copyWith(
+            primary: primary,
+            onPrimary: brightness == Brightness.light
+                ? Colors.white
+                : const Color(0xFF1C2520),
+            surface: surface,
+            onSurface: brightness == Brightness.light
+                ? const Color(0xFF283B34)
+                : const Color(0xFFF6F1E7),
+            onSurfaceVariant: brightness == Brightness.light
+                ? const Color(0xFF58655D)
+                : const Color(0xFFD1D8D0),
+            surfaceContainerHighest: brightness == Brightness.light
+                ? const Color(0xFFE4E8DE)
+                : const Color(0xFF2C3933),
+          );
       final base = ThemeData(
         useMaterial3: true,
         colorScheme: scheme,
@@ -116,9 +135,7 @@ class BookShelfApp extends StatelessWidget {
         ),
         inputDecorationTheme: InputDecorationTheme(
           filled: true,
-          fillColor: brightness == Brightness.light
-              ? const Color(0xFFF0EDE8)
-              : const Color(0xFF282623),
+          fillColor: scheme.surfaceContainerHighest,
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(18),
             borderSide: BorderSide.none,
