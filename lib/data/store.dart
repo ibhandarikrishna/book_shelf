@@ -15,7 +15,8 @@ class Book {
       audioSentence = r['audio_sentence']! as int,
       speed = (r['speed']! as num).toDouble(),
       added = r['added']! as int,
-      opened = r['opened'] as int?;
+      opened = r['opened'] as int?,
+      folderId = r['folder_id']! as int;
 
   final int id;
   final String title;
@@ -31,9 +32,21 @@ class Book {
   final double speed;
   final int added;
   final int? opened;
+  final int folderId;
 
   double get progress =>
       opened == null ? 0 : (pages <= 1 ? 1 : (lastPage - 1) / (pages - 1));
+}
+
+class ShelfFolder {
+  const ShelfFolder({required this.id, required this.name});
+
+  ShelfFolder.fromRow(Map<String, Object?> row)
+    : id = row['id']! as int,
+      name = row['name']! as String;
+
+  final int id;
+  final String name;
 }
 
 class Note {
@@ -76,14 +89,24 @@ class Store extends ChangeNotifier {
     final db = await (factory ?? databaseFactory).openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: 1,
+        version: 2,
         onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
         onCreate: (db, _) async {
           const owner =
               'book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE';
+          await db.execute(
+            'CREATE TABLE folders(id INTEGER PRIMARY KEY, name TEXT NOT NULL, '
+            'added INTEGER NOT NULL)',
+          );
+          await db.insert('folders', {
+            'id': 1,
+            'name': 'Unsorted',
+            'added': DateTime.now().millisecondsSinceEpoch,
+          });
           for (final sql in [
             'CREATE TABLE books(id INTEGER PRIMARY KEY, title TEXT NOT NULL, '
                 'file TEXT NOT NULL, cover TEXT NOT NULL, '
+                'folder_id INTEGER NOT NULL DEFAULT 1, '
                 'pages INTEGER NOT NULL, last_page INTEGER NOT NULL DEFAULT 1, '
                 'audio_page INTEGER NOT NULL DEFAULT 1, '
                 'audio_sentence INTEGER NOT NULL DEFAULT 0, '
@@ -105,6 +128,22 @@ class Store extends ChangeNotifier {
             await db.execute(sql);
           }
         },
+        onUpgrade: (db, oldVersion, _) async {
+          if (oldVersion < 2) {
+            await db.execute(
+              'CREATE TABLE folders(id INTEGER PRIMARY KEY, name TEXT NOT NULL, '
+              'added INTEGER NOT NULL)',
+            );
+            await db.insert('folders', {
+              'id': 1,
+              'name': 'Unsorted',
+              'added': DateTime.now().millisecondsSinceEpoch,
+            });
+            await db.execute(
+              'ALTER TABLE books ADD COLUMN folder_id INTEGER NOT NULL DEFAULT 1',
+            );
+          }
+        },
       ),
     );
     return Store(db);
@@ -113,6 +152,49 @@ class Store extends ChangeNotifier {
   Future<void> close() => _db.close();
 
   int get _now => DateTime.now().millisecondsSinceEpoch;
+
+  Future<List<ShelfFolder>> folders() async => [
+    for (final row in await _db.query('folders', orderBy: 'id'))
+      ShelfFolder.fromRow(row),
+  ];
+
+  Future<int> createFolder(String name) async {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) throw ArgumentError.value(name, 'name');
+    final existing = await _db.query(
+      'folders',
+      columns: ['id'],
+      where: 'lower(name) = lower(?)',
+      whereArgs: [trimmed],
+      limit: 1,
+    );
+    if (existing.isNotEmpty) return existing.single['id']! as int;
+    final id = await _db.insert('folders', {'name': trimmed, 'added': _now});
+    notifyListeners();
+    return id;
+  }
+
+  Future<void> renameFolder(int id, String name) async {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) throw ArgumentError.value(name, 'name');
+    await _db.update(
+      'folders',
+      {'name': trimmed},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+    notifyListeners();
+  }
+
+  Future<void> moveBook(int bookId, int folderId) async {
+    await _db.update(
+      'books',
+      {'folder_id': folderId},
+      where: 'id = ?',
+      whereArgs: [bookId],
+    );
+    notifyListeners();
+  }
 
   // ---------------------------------------------------------------- books
 
@@ -143,12 +225,14 @@ class Store extends ChangeNotifier {
     required String cover,
     required int pages,
     required List<FoundChapter> chapters,
+    int folderId = 1,
   }) async {
     final id = await _db.transaction((t) async {
       final id = await t.insert('books', {
         'title': title,
         'file': file,
         'cover': cover,
+        'folder_id': folderId,
         'pages': pages,
         'added': _now,
       });

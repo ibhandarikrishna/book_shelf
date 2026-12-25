@@ -23,6 +23,7 @@ class ShelfScreen extends StatefulWidget {
 class _ShelfScreenState extends State<ShelfScreen> {
   Library get _library => widget.library;
   List<Book>? _books;
+  List<ShelfFolder>? _folders;
   ShelfSort _sort = ShelfSort.recent;
   String _search = '';
   final _searchController = TextEditingController();
@@ -45,8 +46,12 @@ class _ShelfScreenState extends State<ShelfScreen> {
   Future<void> _load() async {
     final search = _search, sort = _sort;
     final books = await _library.store.books(sort: sort, search: search);
+    final folders = await _library.store.folders();
     if (mounted && search == _search && sort == _sort) {
-      setState(() => _books = books);
+      setState(() {
+        _books = books;
+        _folders = folders;
+      });
     }
   }
 
@@ -73,6 +78,9 @@ class _ShelfScreenState extends State<ShelfScreen> {
       if (mounted) _say('The file picker could not be opened.');
       return;
     }
+    if (files.isEmpty || !mounted) return;
+    final folderId = await _chooseFolder();
+    if (folderId == null || !mounted) return;
     final failed = <String>[];
     for (final (i, file) in files.indexed) {
       final path = file.path;
@@ -83,7 +91,12 @@ class _ShelfScreenState extends State<ShelfScreen> {
       if (!mounted) return;
       setState(() => _busy = 'Adding ${i + 1} of ${files.length}');
       try {
-        await _library.import(path, file.name, () => _password(file.name));
+        await _library.import(
+          path,
+          file.name,
+          () => _password(file.name),
+          folderId: folderId,
+        );
       } on Exception {
         failed.add(file.name);
       }
@@ -91,6 +104,51 @@ class _ShelfScreenState extends State<ShelfScreen> {
     if (!mounted) return;
     setState(() => _busy = null);
     if (failed.isNotEmpty) _say('Could not add: ${failed.join(', ')}');
+  }
+
+  Future<int?> _chooseFolder({String? title}) async {
+    final folders = _folders ?? await _library.store.folders();
+    if (!mounted) return null;
+    final selected = await showModalBottomSheet<int>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            if (title != null)
+              ListTile(
+                title: Text(title),
+                titleTextStyle: Theme.of(context).textTheme.titleMedium,
+              ),
+            for (final folder in folders)
+              ListTile(
+                leading: const Icon(Icons.folder_outlined),
+                title: Text(folder.name),
+                onTap: () => Navigator.pop(context, folder.id),
+              ),
+            ListTile(
+              leading: const Icon(Icons.create_new_folder_outlined),
+              title: const Text('Create a folder'),
+              onTap: () => Navigator.pop(context, -1),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || selected == null) return null;
+    if (selected != -1) return selected;
+    final name = await askText(
+      context,
+      title: 'Create a shelf category',
+      action: 'Create',
+    );
+    if (name == null || !mounted) return null;
+    try {
+      return await _library.store.createFolder(name);
+    } on Exception {
+      if (mounted) _say('The folder could not be created.');
+      return null;
+    }
   }
 
   Future<void> _open(Book book) async {
@@ -138,6 +196,11 @@ class _ShelfScreenState extends State<ShelfScreen> {
               onTap: () => Navigator.pop(context, 'rename'),
             ),
             ListTile(
+              leading: const Icon(Icons.drive_file_move_outline),
+              title: const Text('Move to folder'),
+              onTap: () => Navigator.pop(context, 'move'),
+            ),
+            ListTile(
               leading: const Icon(Icons.delete),
               title: const Text('Remove from shelf'),
               onTap: () => Navigator.pop(context, 'delete'),
@@ -154,6 +217,9 @@ class _ShelfScreenState extends State<ShelfScreen> {
         initial: book.title,
       );
       if (title != null) await _library.store.rename(book.id, title);
+    } else if (choice == 'move') {
+      final folderId = await _chooseFolder(title: 'Move book to');
+      if (folderId != null) await _library.store.moveBook(book.id, folderId);
     } else if (choice == 'delete' &&
         await confirmDelete(
           context,
@@ -168,6 +234,7 @@ class _ShelfScreenState extends State<ShelfScreen> {
   @override
   Widget build(BuildContext context) {
     final books = _books;
+    final folders = _folders;
     return Scaffold(
       floatingActionButton: books?.isNotEmpty == true || _search.isNotEmpty
           ? FloatingActionButton.extended(
@@ -201,56 +268,26 @@ class _ShelfScreenState extends State<ShelfScreen> {
                       ),
                     ),
                   ),
-                if (books == null)
+                if (books == null || folders == null)
                   const SliverFillRemaining(
                     hasScrollBody: false,
                     child: Center(child: CircularProgressIndicator()),
                   )
                 else if (books.isEmpty)
-                  SliverFillRemaining(
-                    hasScrollBody: false,
-                    child: _emptyLibrary(),
-                  )
+                  SliverToBoxAdapter(child: _emptyLibrary())
                 else ...[
                   SliverToBoxAdapter(child: _sectionHeading(books.length)),
                   if (_search.isEmpty)
                     if (books.where((book) => book.opened != null).firstOrNull
                         case final recent?)
                       SliverToBoxAdapter(child: _continueReading(recent)),
-                  SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 112),
-                    sliver: SliverLayoutBuilder(
-                      builder: (context, constraints) {
-                        final textScale = MediaQuery.textScalerOf(context)
-                            .scale(1);
-                        final columns =
-                            (constraints.crossAxisExtent /
-                                    (textScale > 1.3 ? 280 : 190))
-                                .floor()
-                                .clamp(1, 6);
-                        final itemWidth =
-                            (constraints.crossAxisExtent - (columns - 1) * 20) /
-                            columns;
-                        return SliverGrid.builder(
-                          itemCount: books.length,
-                          gridDelegate:
-                              SliverGridDelegateWithFixedCrossAxisCount(
-                                crossAxisCount: columns,
-                                crossAxisSpacing: 20,
-                                mainAxisSpacing: 28,
-                                mainAxisExtent:
-                                    itemWidth / 0.70 + 72 * textScale + 36,
-                              ),
-                          itemBuilder: (context, index) => _BookCard(
-                            book: books[index],
-                            cover: _library.coverOf(books[index]),
-                            onOpen: _open,
-                            onMenu: _menu,
-                          ),
-                        );
-                      },
-                    ),
-                  ),
+                  for (final folder in folders)
+                    if (books
+                            .where((book) => book.folderId == folder.id)
+                            .toList()
+                        case final folderBooks when folderBooks.isNotEmpty)
+                      ..._folderSlivers(folder, folderBooks),
+                  const SliverToBoxAdapter(child: SizedBox(height: 88)),
                 ],
               ],
             ),
@@ -377,9 +414,168 @@ class _ShelfScreenState extends State<ShelfScreen> {
     ),
   );
 
+  List<Widget> _folderSlivers(ShelfFolder folder, List<Book> books) => [
+    SliverToBoxAdapter(child: _folderHeading(folder, books.length)),
+    SliverPadding(
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+      sliver: SliverLayoutBuilder(
+        builder: (context, constraints) {
+          final textScale = MediaQuery.textScalerOf(context).scale(1);
+          final columns =
+              (constraints.crossAxisExtent / (textScale > 1.3 ? 280 : 190))
+                  .floor()
+                  .clamp(1, 6);
+          return SliverList.builder(
+            itemCount: (books.length + columns - 1) ~/ columns,
+            itemBuilder: (context, rowIndex) =>
+                _bookshelfRow(books, rowIndex, columns, textScale),
+          );
+        },
+      ),
+    ),
+  ];
+
+  Widget _folderHeading(ShelfFolder folder, int count) {
+    final accent = HSLColor.fromAHSL(
+      1,
+      (folder.id * 137.508) % 360,
+      0.32,
+      0.48,
+    ).toColor();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 18, 18, 8),
+      child: Row(
+        children: [
+          Container(
+            width: 4,
+            height: 28,
+            decoration: BoxDecoration(
+              color: accent,
+              borderRadius: BorderRadius.circular(4),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              folder.name,
+              style: Theme.of(context).textTheme.titleLarge
+                  ?.copyWith(fontWeight: FontWeight.w700),
+            ),
+          ),
+          Text(
+            '$count',
+            style: Theme.of(context).textTheme.labelLarge?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+          PopupMenuButton<String>(
+            tooltip: 'Category options',
+            onSelected: (choice) async {
+              if (choice == 'rename') {
+                final name = await askText(
+                  context,
+                  title: 'Rename category',
+                  initial: folder.name,
+                );
+                if (name != null) {
+                  await _library.store.renameFolder(folder.id, name);
+                }
+              }
+            },
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'rename', child: Text('Rename category')),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _bookshelfRow(
+    List<Book> books,
+    int rowIndex,
+    int columns,
+    double textScale,
+  ) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final rowBooks = books.skip(rowIndex * columns).take(columns).toList();
+    return Container(
+      margin: const EdgeInsets.only(bottom: 24),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: isDark
+              ? const [Color(0xFF40352B), Color(0xFF342A22)]
+              : const [Color(0xFFF0E2CE), Color(0xFFE4CFB1)],
+        ),
+        border: Border.all(
+          color: isDark ? const Color(0xFF5D4835) : const Color(0xFFD4B891),
+        ),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                for (var index = 0; index < columns; index++)
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      child: index < rowBooks.length
+                          ? _BookCard(
+                              book: rowBooks[index],
+                              cover: _library.coverOf(rowBooks[index]),
+                              textScale: textScale,
+                              onOpen: _open,
+                              onMenu: _menu,
+                            )
+                          : const SizedBox.shrink(),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          Container(
+            height: 16,
+            margin: const EdgeInsets.fromLTRB(6, 0, 6, 8),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: isDark
+                    ? const [Color(0xFF8A6442), Color(0xFF5D402B)]
+                    : const [Color(0xFFD2A875), Color(0xFFAD7B4F)],
+              ),
+              border: Border.all(
+                color: isDark
+                    ? const Color(0xFF513A28)
+                    : const Color(0xFF9A6E46),
+              ),
+              borderRadius: BorderRadius.circular(7),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.12),
+                  blurRadius: 5,
+                  offset: const Offset(0, 3),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _emptyLibrary() => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 48),
+    padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
     child: Column(
+      mainAxisSize: MainAxisSize.min,
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
         DecoratedBox(
@@ -390,22 +586,24 @@ class _ShelfScreenState extends State<ShelfScreen> {
           child: Padding(
             padding: const EdgeInsets.all(26),
             child: Icon(
-              Icons.auto_stories_rounded,
+              _search.isEmpty
+                  ? Icons.auto_stories_rounded
+                  : Icons.search_off_rounded,
               size: 44,
               color: Theme.of(context).colorScheme.primary,
             ),
           ),
         ),
-        const SizedBox(height: 24),
+        const SizedBox(height: 16),
         Text(
-          _search.isEmpty ? 'A shelf of your own' : 'No matching books',
+          _search.isEmpty ? 'Your shelves are waiting' : 'No matching books',
           textAlign: TextAlign.center,
           style: Theme.of(context).textTheme.headlineSmall,
         ),
         const SizedBox(height: 10),
         Text(
           _search.isEmpty
-              ? 'Bring your favorite PDFs together and pick up right where you left off.'
+              ? 'Add PDFs to a folder and they’ll appear together on their own shelf.'
               : 'Try a different title or clear your search.',
           textAlign: TextAlign.center,
           style: Theme.of(context).textTheme.bodyLarge
@@ -416,7 +614,7 @@ class _ShelfScreenState extends State<ShelfScreen> {
           FilledButton.icon(
             onPressed: _add,
             icon: const Icon(Icons.add_rounded),
-            label: const Text('Add your first book'),
+            label: const Text('Add PDFs to a shelf'),
           ),
         ] else ...[
           const SizedBox(height: 16),
@@ -519,19 +717,20 @@ class _BookCard extends StatelessWidget {
   const _BookCard({
     required this.book,
     required this.cover,
+    required this.textScale,
     required this.onOpen,
     required this.onMenu,
   });
 
   final Book book;
   final File cover;
+  final double textScale;
   final void Function(Book) onOpen;
   final void Function(Book) onMenu;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final textScale = MediaQuery.textScalerOf(context).scale(1);
     return Semantics(
       button: true,
       label: '${book.title}, ${(book.progress * 100).round()} percent read',

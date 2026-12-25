@@ -21,7 +21,12 @@ class Library {
   File fileOf(Book book) => File(p.join(folder.path, book.file));
   File coverOf(Book book) => File(p.join(folder.path, book.cover));
 
-  Future<void> import(String source, String name, AskPassword password) async {
+  Future<void> import(
+    String source,
+    String name,
+    AskPassword password, {
+    int folderId = 1,
+  }) async {
     final key = DateTime.now().microsecondsSinceEpoch.toString();
     final file = File(p.join(folder.path, '$key.pdf'));
     final cover = File(p.join(folder.path, '$key.png'));
@@ -48,6 +53,7 @@ class Library {
           cover: p.basename(cover.path),
           pages: book.pageCount,
           chapters: chapters,
+          folderId: folderId,
         );
       } finally {
         await book.close();

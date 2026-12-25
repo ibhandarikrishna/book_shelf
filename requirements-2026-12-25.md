@@ -21,16 +21,18 @@ Priority: **Must** = first Android release. **Later** = after it.
 
 | ID | Requirement | Priority |
 |---|---|---|
-| S1 | The app opens on a shelf showing every book by its cover (the PDF's first page) and title | Must |
+| S1 | The app opens on a warm bookshelf-style home showing every book by its cover (the PDF's first page) and title, grouped under its folder category | Must |
 | S2 | Add one or more PDFs from device storage | Must |
 | S3 | Imported PDFs are copied into the app, so a book still opens if the original file is moved or deleted | Must |
 | S4 | Each book shows reading progress | Must |
 | S5 | Tapping a book opens it at the last page read | Must |
 | S6 | Rename a book, or remove it after a confirmation | Must |
 | S7 | Sort by recently read, title or date added; search by title | Must |
-| S8 | Group books into folders, such as Fiction or Study | Must |
-| S9 | Give each folder its own shelf theme | Must |
+| S8 | Group books into named folders, such as Fiction or Study. Choose or create a folder when importing PDFs, and move existing books between folders | Must |
+| S9 | Show each folder as its own labeled shelf category, with a subtle distinct accent and warm wood shelf tiers | Must |
 | S10 | Optional app lock with a password; off by default | Must |
+
+**Home screen visual direction:** Follow the cozy illustrated bookshelf style in the user's [bookish-world reference](assets/bookish-world-reference.png) and [shelf-styling reference](assets/shelf-styling-reference.png). The library itself must be made from the user's real PDF books, grouped into separate folder/category sections. Each category gets a visible shelf label and books sit on warm wood shelf tiers; use restrained reading-nook accents. The reference images are style guides only: do not show either image as a page background, library backdrop, or oversized empty-state poster. Keep titles, progress, search, sort and add-book actions clear and accessible, with a layout that adapts to phones, tablets and large text. An empty library should show a compact invitation to add PDFs, not a bookshelf poster.
 
 ### 2.2 Reading
 
@@ -152,7 +154,7 @@ DRM-protected books, such as most purchased Kindle books, cannot be opened.
 
 ## 6. Data stored on the device
 
-- **Folder:** name, theme
+- **Folder:** name, shelf accent
 - **Book:** title, file, type, folder, reading direction, cover, page count, last page, last audio position, speed, date added, last opened
 - **Bookmark:** book, page, name, date
 - **Chapter:** book, title, level, start page, how it was found
@@ -166,7 +168,7 @@ DRM-protected books, such as most purchased Kindle books, cannot be opened.
 | Audiobook voice | **Phone's built-in voice first** | A natural on-device voice (Piper or Kokoro) can come later. Cloud voices are ruled out because they need internet |
 | Scanned books | **No OCR for now** | Reading normal PDFs aloud comes first. If the user's books turn out to be scans, OCR gets planned then |
 | Audience | **Personal use, no login** | Installed directly on the phone; no store listing needed |
-| SideBooks features | **Include all five** | Curl or slide, themed folders, reading direction, app lock, comic files |
+| SideBooks features | **Include all five** | Curl or slide, folder categories with distinct shelf accents, reading direction, app lock, comic files |
 
 ## 8. Proposed technology
 
@@ -187,7 +189,7 @@ Suggested minimum: Android 8.0.
 2. **Shelf and reader:** import, covers, page curl, last-page memory, chapter list
 3. **Bookmarks and notes**
 4. **Audiobook mode**
-5. **SideBooks features:** slide turning, reading direction, themed folders, app lock, then comic files
+5. **SideBooks features:** slide turning, reading direction, folder categories and shelf accents, app lock, then comic files
 6. **Polish and install the finished Android app**
 7. **iOS, then macOS**
 8. **Later features:** natural voice, OCR if needed, highlights, search
@@ -202,4 +204,4 @@ Suggested minimum: Android 8.0.
 - For a book with a built-in outline, every chapter in the list opens the correct page.
 - For a book without one, chapters can be corrected or added by hand.
 - CBZ, ZIP, CBR and RAR comics open and remember the last page.
-- Folders, themes, reading direction, slide turning and app lock all work.
+- Folder categories, their shelf accents, reading direction, slide turning and app lock all work.
