@@ -4,8 +4,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../audio/narrator.dart';
 import '../audio/speech.dart';
+import '../audio/voice_store.dart';
 import 'bookcase.dart';
 import 'dialogs.dart';
+import 'voice_downloads.dart';
 
 String speedLabel(double speed) =>
     '${speed.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '')}×';
@@ -119,14 +121,20 @@ class VoiceSheet extends StatefulWidget {
   const VoiceSheet({
     super.key,
     required this.narrator,
+    required this.store,
     required this.voices,
     required this.chosen,
     required this.onChosen,
   });
 
   final Narrator narrator;
+  final VoiceStore store;
+
+  /// What can read now. More may arrive while this is open.
   final List<Voice> voices;
-  final Voice? chosen;
+
+  /// One voice for each language.
+  final List<Voice> chosen;
   final ValueChanged<Voice> onChosen;
 
   @override
@@ -134,7 +142,35 @@ class VoiceSheet extends StatefulWidget {
 }
 
 class _VoiceSheetState extends State<VoiceSheet> {
-  late Voice? _chosen = widget.chosen;
+  late List<Voice> _chosen = widget.chosen;
+  late List<Voice> _voices = widget.voices;
+  late int _here = _count();
+
+  int _count() => VoicePack.values.where(widget.store.has).length;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.store.addListener(_refresh);
+  }
+
+  @override
+  void dispose() {
+    widget.store.removeListener(_refresh);
+    super.dispose();
+  }
+
+  Future<void> _refresh() async {
+    final here = _count();
+    if (here == _here) return;
+    _here = here;
+    final voices = await widget.narrator.speech.voices();
+    if (mounted) setState(() => _voices = voices);
+  }
+
+  Widget _offer(VoicePack pack) => widget.store.has(pack)
+      ? const SizedBox.shrink()
+      : VoicePackTile(voices: widget.store, pack: pack);
 
   static const _covers = [
     Color(0xFF8C3F34),
@@ -145,13 +181,19 @@ class _VoiceSheetState extends State<VoiceSheet> {
   ];
 
   void _choose(Voice voice) {
-    setState(() => _chosen = voice);
+    setState(
+      () => _chosen = [
+        for (final other in _chosen)
+          if (other.isHindi != voice.isHindi) other,
+        voice,
+      ],
+    );
     widget.onChosen(voice);
     widget.narrator.sample(voice);
   }
 
   Widget _tile(Voice voice, int index) {
-    final chosen = voice == _chosen;
+    final chosen = _chosen.contains(voice);
     final color = _covers[index % _covers.length];
     return Semantics(
       inMutuallyExclusiveGroup: true,
@@ -197,8 +239,9 @@ class _VoiceSheetState extends State<VoiceSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final natural = widget.voices.where((v) => v.isNatural).toList();
-    final phone = widget.voices.where((v) => !v.isNatural).toList();
+    final natural = _voices.where((v) => v.isNatural && !v.isHindi).toList();
+    final hindi = _voices.where((v) => v.isHindi).toList();
+    final phone = _voices.where((v) => !v.isNatural).toList();
     return DraggableScrollableSheet(
       expand: false,
       initialChildSize: 0.65,
@@ -208,19 +251,17 @@ class _VoiceSheetState extends State<VoiceSheet> {
         padding: const EdgeInsets.only(bottom: 24),
         children: [
           const SheetHeading('Who should read to you?'),
-          if (widget.voices.isEmpty)
-            const ListTile(
-              title: Text('No offline English voice was found.'),
-              subtitle: Text(
-                'Install one in your phone’s text-to-speech settings.',
-              ),
-            ),
+          const _LanguageLabel('हिन्दी · Hindi'),
+          for (final (i, voice) in hindi.indexed) _tile(voice, i + 2),
+          _offer(VoicePack.hindi),
+          const _LanguageLabel('English'),
+          _offer(VoicePack.english),
           for (final (i, voice) in natural.indexed) _tile(voice, i),
           if (phone.isNotEmpty)
             ExpansionTile(
               shape: const Border(),
               initiallyExpanded:
-                  natural.isEmpty || !(_chosen?.isNatural ?? true),
+                  natural.isEmpty || _chosen.any((voice) => !voice.isNatural),
               title: const Text('Voices of your phone'),
               subtitle: const Text('These sound more like a machine'),
               children: [
@@ -231,4 +272,26 @@ class _VoiceSheetState extends State<VoiceSheet> {
       ),
     );
   }
+}
+
+class _LanguageLabel extends StatelessWidget {
+  const _LanguageLabel(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+    child: Semantics(
+      header: true,
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: 14,
+          fontWeight: FontWeight.w700,
+          color: Theme.of(context).colorScheme.primary,
+        ),
+      ),
+    ),
+  );
 }

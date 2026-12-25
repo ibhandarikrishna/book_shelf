@@ -6,8 +6,9 @@ import 'package:just_audio/just_audio.dart';
 import 'package:path/path.dart' as p;
 
 import 'speech.dart';
+import 'spoken_hindi.dart';
 import 'spoken_text.dart';
-import 'voice_files.dart';
+import 'voice_store.dart';
 import 'voice_worker.dart';
 
 /// Reads with a voice that runs on the phone itself, without internet.
@@ -15,9 +16,14 @@ import 'voice_worker.dart';
 /// The voice always speaks at its natural pace. Speed is changed while
 /// playing, which keeps the pitch and stays clear up to 4x.
 class NaturalSpeech implements SpeechEngine {
-  NaturalSpeech(this._files, this._clips);
+  NaturalSpeech(this._store, this._clips);
 
-  final VoiceFiles _files;
+  final VoiceStore _store;
+
+  final _english = _Model(VoicePack.english, 'en', steps: 8);
+
+  /// A larger model, so it takes fewer steps to stay ahead of the reader.
+  final _hindi = _Model(VoicePack.hindi, 'hi', steps: 5);
 
   /// Where spoken sentences wait to be played.
   final Directory _clips;
@@ -33,16 +39,18 @@ class NaturalSpeech implements SpeechEngine {
     Voice('George', Voice.natural, about: 'Man, deep and unhurried'),
     Voice('Arthur', Voice.natural, about: 'Man, deep and calm'),
     Voice('Jack', Voice.natural, about: 'Man, deep and brisk'),
+    Voice('Asha', Voice.naturalHindi, about: 'Woman, warm and expressive'),
+    Voice('Kabir', Voice.naturalHindi, about: 'Man, lively'),
   ];
 
   /// The model's number for each voice in [all].
-  static const _numbers = [2, 0, 1, 3, 4, 8, 5, 9, 6, 7];
+  static const _numbers = [2, 0, 1, 3, 4, 8, 5, 9, 6, 7, 2, 5];
 
   /// Created on first use. The app itself looks after calls and headphones.
   AudioPlayer? _player;
 
-  Future<VoiceWorker>? _worker;
   int _voice = 0;
+  int _hindiVoice = all.indexWhere((voice) => voice.isHindi);
   double _speed = 1;
 
   /// Changes whenever the sentence being spoken must stop.
@@ -53,31 +61,44 @@ class NaturalSpeech implements SpeechEngine {
   final _ready = <String, Future<String>>{};
   final _wanted = Queue<String>();
   bool _making = false;
+  bool _cleaned = false;
   int _clipNumber = 0;
 
   static const _keep = 8;
 
-  Future<VoiceWorker> _start() async {
+  Future<VoiceWorker> _start(_Model model) async {
     try {
-      final folder = await _files.install();
-      if (folder == null) throw SpeechException();
-      if (await _clips.exists()) await _clips.delete(recursive: true);
+      if (!_cleaned) {
+        _cleaned = true;
+        // sentences left from last time
+        if (await _clips.exists()) await _clips.delete(recursive: true);
+      }
       await _clips.create(recursive: true);
-      return await VoiceWorker.start(folder.path);
+      return await VoiceWorker.start(
+        _store.folderOf(model.pack).path,
+        language: model.language,
+        steps: model.steps,
+      );
     } on Object {
-      _worker = null;
+      model.worker = null;
       throw SpeechException();
     }
   }
 
-  Future<String> _clip(String text) {
-    final key = '$_voice|$text';
+  Future<String> _clip(String text) async {
+    final hindi = isHindi(text);
+    final model = hindi ? _hindi : _english;
+    final voice = hindi ? _hindiVoice : _voice;
+    if (!_store.has(model.pack)) throw VoiceNotHere();
+    final key = '$voice|$text';
     final known = _ready.remove(key);
     if (known != null) return _ready[key] = known;
 
     final path = p.join(_clips.path, '${_clipNumber++}.wav');
-    final number = _numbers[_voice];
-    final made = _ready[key] = (_worker ??= _start()).then((worker) async {
+    final number = _numbers[voice];
+    final made = _ready[key] = (model.worker ??= _start(model)).then((
+      worker,
+    ) async {
       await worker.say(spokenText(text), voice: number, path: path);
       return path;
     });
@@ -125,6 +146,9 @@ class NaturalSpeech implements SpeechEngine {
     final String path;
     try {
       path = await _clip(text);
+    } on VoiceNotHere {
+      if (turn != _turn) return false;
+      rethrow;
     } on Exception {
       if (turn != _turn) return false;
       throw SpeechException();
@@ -186,26 +210,44 @@ class NaturalSpeech implements SpeechEngine {
   }
 
   @override
-  Future<List<Voice>> voices() async => await _files.available ? all : const [];
+  Future<List<Voice>> voices() async => [
+    for (final voice in all)
+      if (_store.has(voice.isHindi ? VoicePack.hindi : VoicePack.english))
+        voice,
+  ];
 
   @override
   Future<void> setVoice(Voice voice) async {
     final index = all.indexOf(voice);
-    if (index >= 0) _voice = index;
+    if (index < 0) return;
+    voice.isHindi ? _hindiVoice = index : _voice = index;
   }
 
   @override
   Future<void> rest() async {
     await stop();
     _wanted.clear();
-    final worker = _worker;
-    _worker = null;
     _ready.values.forEach(_forget);
     _ready.clear();
-    try {
-      await (await worker)?.close();
-    } on SpeechException {
-      // it never started
+    for (final model in [_english, _hindi]) {
+      final worker = model.worker;
+      model.worker = null;
+      try {
+        await (await worker)?.close();
+      } on SpeechException {
+        // it never started
+      }
     }
   }
+}
+
+class _Model {
+  _Model(this.pack, this.language, {required this.steps});
+
+  final VoicePack pack;
+  final String language;
+  final int steps;
+
+  /// Started with the first sentence in this language.
+  Future<VoiceWorker>? worker;
 }

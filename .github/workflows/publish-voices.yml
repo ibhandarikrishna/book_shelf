@@ -1,0 +1,49 @@
+name: Publish voices
+
+# Puts a copy of the natural voices in the release "voices-1", where the app
+# downloads them. Run it once by hand: Actions > Publish voices > Run workflow.
+# Until then the app uses the mirror named in lib/audio/voice_store.dart.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download, check and pack the voices
+        run: |
+          set -euo pipefail
+          base=https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models
+          mkdir voices
+          pack() {
+            curl -fL --retry 3 -o voice.tar.bz2 "$base/$2.tar.bz2"
+            echo "$3  voice.tar.bz2" | sha256sum --check
+            tar xjf voice.tar.bz2
+            for file in duration_predictor.int8.onnx text_encoder.int8.onnx \
+              vector_estimator.int8.onnx vocoder.int8.onnx tts.json \
+              unicode_indexer.bin voice.bin; do
+              gzip -9 -n -c "$2/$file" > "voices/$1-$file.gz"
+            done
+          }
+          pack english sherpa-onnx-supertonic-tts-int8-2026-03-06 \
+            8c74359f63edd5045d47747f65331f0f6dbcbc91d7e898dd756d631295fe3259
+          pack hindi sherpa-onnx-supertonic-3-tts-int8-2026-05-11 \
+            82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427
+          curl -fL --retry 3 -o voices/LICENSE \
+            https://huggingface.co/Supertone/supertonic-3/raw/main/LICENSE
+          ls -l voices
+
+      - name: Publish them
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create voices-1 voices/* \
+            --target "$GITHUB_SHA" \
+            --latest=false \
+            --title "Natural voices" \
+            --notes "Files the Book Shelf app downloads from Settings. Supertonic 2 (English) and Supertonic 3 (Hindi) by Supertone Inc., packed with gzip and otherwise unchanged, under the OpenRAIL-M licence in LICENSE."

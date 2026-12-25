@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:book_shelf/audio/narrator.dart';
+import 'package:book_shelf/audio/voice_store.dart';
 import 'package:book_shelf/data/app_lock.dart';
 import 'package:book_shelf/data/library.dart';
 import 'package:book_shelf/data/store.dart';
@@ -59,7 +60,12 @@ class _Phone {
       if (password != null) await lock.setPassword(password);
       await lock.load();
       await t.pumpWidget(
-        BookShelfApp(library: library, narrator: narrator, lock: lock),
+        BookShelfApp(
+          library: library,
+          narrator: narrator,
+          lock: lock,
+          voices: VoiceStore(folder),
+        ),
       );
     });
     addTearDown(() async {
@@ -83,6 +89,16 @@ class _Phone {
 
   Future<void> tap(Finder finder) async {
     await t.tap(finder, warnIfMissed: false);
+    await settle();
+  }
+
+  Future<void> scrollTo(Finder finder) async {
+    await t.scrollUntilVisible(
+      finder,
+      120,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await t.ensureVisible(finder);
     await settle();
   }
 
@@ -138,13 +154,33 @@ void main() {
     });
   }
 
+  testWidgets('offers a natural voice once, and reads without it too', (
+    t,
+  ) async {
+    final phone = _Phone(t);
+    await phone.start(['printed.pdf']);
+    await phone.tap(find.text('printed'));
+    await phone.tap(find.byTooltip('Next chapter'));
+    await phone.tap(find.byTooltip('Read aloud'));
+    expect(find.textContaining('Download English'), findsOneWidget);
+    await phone.tap(find.text('Read with the phone’s voice'));
+    expect(find.textContaining('Download English'), findsNothing);
+    await phone.tap(find.byTooltip('Pause'));
+    await phone.tap(find.byTooltip('Read aloud'));
+    expect(find.textContaining('Download English'), findsNothing);
+  });
+
   testWidgets('a chosen voice is kept', (t) async {
     final phone = _Phone(t);
     await phone.start(['printed.pdf']);
     await phone.tap(find.text('printed'));
     await phone.tap(find.byTooltip('Choose voice'));
     expect(find.text('Phone voice 1'), findsNothing);
+    await phone.tap(find.text('Kabir'));
+    expect(await t.runAsync(() => phone.store.setting('hindi_voice')), 'Kabir');
+    await phone.scrollTo(find.text('Voices of your phone'));
     await phone.tap(find.text('Voices of your phone'));
+    await phone.scrollTo(find.text('Phone voice 1'));
     await phone.tap(find.text('Phone voice 1'));
     expect(
       await t.runAsync(() => phone.store.setting('reader_voice')),
@@ -265,6 +301,8 @@ void main() {
     final phone = _Phone(t);
     await phone.start([]);
     await phone.tap(find.byIcon(Icons.settings_rounded));
+    expect(find.byTooltip('Download English'), findsOneWidget);
+    await phone.scrollTo(find.byType(Switch));
     await phone.tap(find.byType(Switch));
     await t.enterText(find.byType(TextField).last, 'lantern');
     await phone.tap(find.text('Next'));

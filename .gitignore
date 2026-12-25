@@ -49,7 +49,3 @@ app.*.map.json
 
 # Installable builds
 *.apk
-
-# The natural voice, downloaded by tool/get_voice.sh
-/assets/voice/*
-!/assets/voice/LICENSE

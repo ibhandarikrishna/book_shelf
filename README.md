@@ -10,7 +10,6 @@ The Android SDK, emulator and build caches are on the external drive
 
 ```sh
 source /Volumes/mac_data/andriod_sdk/env.sh
-./tool/get_voice.sh          # once: download the natural voice (85 MB)
 flutter test                 # run all tests
 flutter run                  # run on a connected phone
 flutter build apk --release --target-platform android-arm64
@@ -20,10 +19,28 @@ swift tool/generate_app_icons.swift # regenerate app icon assets from assets/ico
 
 A release build is saved as `build/app/outputs/flutter-apk/Book Shelf.apk`.
 
-The natural reading voice is too large for git, so `tool/get_voice.sh` puts it
-in `assets/voice`. Without it the app still builds, but reads with the phone's
-own voice. The voice is Supertonic 2 by Supertone Inc., under the OpenRAIL-M
-licence in `assets/voice/LICENSE`.
+## Voices
+
+The natural reading voices are not part of the app. People download or delete
+them in Settings, see `lib/audio/voice_store.dart`. They are Supertonic 2
+(English) and 3 (Hindi) by Supertone Inc., under the OpenRAIL-M licence in
+`assets/voice/LICENSE`.
+
+The app looks for the files in two places:
+
+1. the release `voices-1` of this repository. Make it once with **Actions >
+   Publish voices > Run workflow**. The repository must stay public.
+2. a mirror on Hugging Face, which is used until that release exists.
+
+The app only accepts files with the digests in `VoicePack`. To change a voice,
+update the digests and publish under a new release name, so that older versions
+of the app keep working.
+
+Hindi and scanned pages are read from their picture with ML Kit, on the phone.
+Always test this in a release build too: shrinking the code can break it (see
+`android/app/proguard-rules.pro`).
+
+## Test files
 
 `tool/make_test_pdfs.py` and `tool/make_test_comics.py` create the PDFs and
 comics in `test/fixtures`.

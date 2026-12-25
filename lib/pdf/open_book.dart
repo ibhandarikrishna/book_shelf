@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:pdfrx/pdfrx.dart';
 
+import 'page_reader.dart';
 import 'sentences.dart';
 
 /// A book ready to be read, with a small cache of its page pictures.
@@ -45,9 +47,13 @@ abstract class OpenBook {
 }
 
 class PdfBook extends OpenBook {
-  PdfBook(this.document);
+  PdfBook(this.document, {this.reader});
 
   final PdfDocument document;
+
+  /// Reads pages whose stored text cannot be used.
+  final PageReader? reader;
+  final _seen = <int, Future<PdfPageRawText?>>{};
   final _texts = <int, Future<PdfPageRawText?>>{};
 
   @override
@@ -69,14 +75,39 @@ class PdfBook extends OpenBook {
   Future<PdfPageRawText?> text(int number) =>
       _cached(_texts, number, 24, () => pdfPage(number).loadText());
 
+  /// What is printed on a page that has to be read from its picture. Null when
+  /// the stored text is fine, or better than nothing.
+  Future<PdfPageRawText?> _read(int number) =>
+      _cached(_seen, number, 24, () async {
+        final reader = this.reader;
+        if (reader == null) return null;
+        final stored = judgeStoredText((await text(number))?.fullText ?? '');
+        if (stored == StoredText.good) return null;
+        try {
+          final read = await reader.read(pdfPage(number));
+          if (read == null || stored == StoredText.missing) return read;
+          return hindiShare(read.fullText) >= 0.2 ? read : null;
+        } on Object catch (e) {
+          debugPrint('Page $number could not be recognised: $e');
+          return null; // for example a phone without text recognition
+        }
+      });
+
   @override
   Future<List<Sentence>> sentences(int number) async {
-    final own = await text(number);
+    final read = await _read(number);
+    final own = read ?? await text(number);
     if (own == null) return [];
     final edges = <String>{};
-    for (final n in [number - 2, number - 1, number + 1, number + 2]) {
+    // reading takes longer, so fewer pages are compared
+    for (final n in [
+      if (read == null) number - 2,
+      number - 1,
+      number + 1,
+      if (read == null) number + 2,
+    ]) {
       if (n < 1 || n > pageCount) continue;
-      final other = await text(n);
+      final other = read == null ? await text(n) : await _read(n);
       if (other != null) edges.addAll(edgeLines(other));
     }
     return sentencesOf(own, neighbourEdges: edges);
@@ -86,6 +117,7 @@ class PdfBook extends OpenBook {
   Future<void> close() async {
     await super.close();
     _texts.clear();
+    _seen.clear();
     await document.dispose();
   }
 }

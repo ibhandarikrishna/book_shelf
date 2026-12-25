@@ -14,6 +14,8 @@ class SilentSpeech implements SpeechEngine {
   @override
   Future<List<Voice>> voices() async => [
     const Voice('Clara', Voice.natural, about: 'Woman, calm'),
+    const Voice('Asha', Voice.naturalHindi),
+    const Voice('Kabir', Voice.naturalHindi),
     const Voice('en-gb-x-1', 'en-GB'),
   ];
   @override

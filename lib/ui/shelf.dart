@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pdfrx/pdfrx.dart';
 
 import '../audio/narrator.dart';
+import '../audio/voice_store.dart';
 import '../data/app_lock.dart';
 import '../data/comics.dart';
 import '../data/library.dart';
@@ -20,11 +21,13 @@ class ShelfScreen extends StatefulWidget {
     required this.library,
     required this.narrator,
     required this.lock,
+    required this.voices,
   });
 
   final Library library;
   final Narrator narrator;
   final AppLock lock;
+  final VoiceStore voices;
 
   @override
   State<ShelfScreen> createState() => _ShelfScreenState();
@@ -189,6 +192,7 @@ class _ShelfScreenState extends State<ShelfScreen> {
           builder: (_) => ReaderScreen(
             library: _library,
             narrator: widget.narrator,
+            voices: widget.voices,
             book: latest,
             open: open,
             slide: slide == 'true',
@@ -603,6 +607,7 @@ class _ShelfScreenState extends State<ShelfScreen> {
                         builder: (_) => SettingsScreen(
                           library: _library,
                           lock: widget.lock,
+                          voices: widget.voices,
                         ),
                       ),
                     ),

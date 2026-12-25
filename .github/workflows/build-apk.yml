@@ -36,9 +36,6 @@ jobs:
       - name: Install Flutter dependencies
         run: flutter pub get
 
-      - name: Download the natural voice
-        run: ./tool/get_voice.sh
-
       - name: Run tests
         run: flutter test
 

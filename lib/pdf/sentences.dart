@@ -1,5 +1,7 @@
 import 'package:pdfrx/pdfrx.dart';
 
+import '../audio/spoken_hindi.dart';
+
 /// One piece of text to speak, with the areas to highlight on its page.
 class Sentence {
   const Sentence(this.text, this.rects);
@@ -12,7 +14,7 @@ class Sentence {
   /// False when the sentence probably continues on the next page.
   bool get isComplete => _terminal.hasMatch(text);
 
-  static final _terminal = RegExp(r'''[.!?:;…]["'”’)\]]*$''');
+  static final _terminal = RegExp(r'''[.!?:;…।॥]["'”’)\]]*$''');
 }
 
 /// A printed line: [start] and [end] index into the page's text.
@@ -65,8 +67,10 @@ PdfRect? _bounds(PdfPageRawText page, int start, int end) {
 }
 
 final _pageNumber = RegExp(
-  r'^\W*(page\s+)?(\d{1,4}|[ivxlc]{1,7})(\s+(of|/)\s+\d{1,4})?\W*$',
+  r'^[^\p{L}\p{N}]*(page\s+|पृष्ठ\s+)?([\d०-९]{1,4}|[ivxlc]{1,7})'
+  r'(\s+(of|/)\s+\d{1,4})?[^\p{L}\p{N}]*$',
   caseSensitive: false,
+  unicode: true,
 );
 
 /// The first and last lines of a page, with numbers masked, so that running
@@ -82,7 +86,7 @@ Iterable<TextLine> _edges(List<TextLine> lines) => lines.length <= 4
 
 String _mask(String line) => line
     .toLowerCase()
-    .replaceAll(RegExp(r'\d+'), '#')
+    .replaceAll(RegExp(r'[\d०-९]+'), '#')
     .replaceAll(RegExp(r'\s+'), ' ')
     .trim();
 
@@ -193,11 +197,14 @@ List<PdfRect> _rects(
 }
 
 final _boundary = RegExp(
-  r'''[.!?…]+["'”’)\]]*\s+(?=["'“‘(\[]*[\p{Lu}\p{N}])''',
+  r'''[.!?…]+["'”’)\]]*\s+(?=["'“‘(\[]*[\p{Lu}\p{N}\u0904-\u0939])'''
+  // the Hindi full stop, with the verse number that may follow it
+  r'''|[।॥]+(\s*[\d०-९]{1,4}\s*॥)?["'”’)\]]*\s*(?=\S|$)''',
   unicode: true,
 );
 final _abbreviation = RegExp(
-  r'(^|[\s(“"])(Mr|Mrs|Ms|Dr|Prof|St|Sr|Jr|Rev|Hon|Gen|Col|Capt|Lt|Sgt|Mt|vs|etc|e\.g|i\.e|cf|al|Fig|No|Vol|pp?|Ch|Inc|Ltd|Co|\p{Lu}(\.\p{Lu})*)\.\s*$',
+  r'(^|[\s(“"])(Mr|Mrs|Ms|Dr|Prof|St|Sr|Jr|Rev|Hon|Gen|Col|Capt|Lt|Sgt|Mt|vs|etc|e\.g|i\.e|cf|al|Fig|No|Vol|pp?|Ch|Inc|Ltd|Co|\p{Lu}(\.\p{Lu})*|'
+  r'डॉ|डा|पं|प्रो|श्री|श्रीमती|कु|सं|रु|पृ|क्र|मो|वि|ई|पू|उ|प्र|एम|बी|ए|जी|सी|डी)\.\s*$',
   unicode: true,
 );
 
@@ -205,8 +212,12 @@ final _abbreviation = RegExp(
 /// and resuming precise.
 const _maxLength = 350;
 
+/// The Hindi voice needs more time, so it gets shorter pieces.
+const _maxHindiLength = 220;
+
 /// Returns (start, end) ranges of the sentences in [text].
 List<(int, int)> splitSentences(String text) {
+  final longest = isHindi(text) ? _maxHindiLength : _maxLength;
   final result = <(int, int)>[];
   void add(int start, int end) {
     while (start < end && text[start].trim().isEmpty) {
@@ -215,11 +226,11 @@ List<(int, int)> splitSentences(String text) {
     while (end > start && text[end - 1].trim().isEmpty) {
       end--;
     }
-    while (end - start > _maxLength) {
-      final window = text.substring(start, start + _maxLength);
+    while (end - start > longest) {
+      final window = text.substring(start, start + longest);
       var cut = window.lastIndexOf(RegExp(r'[;:,—]\s'));
-      if (cut < _maxLength ~/ 3) cut = window.lastIndexOf(' ');
-      if (cut <= 0) cut = _maxLength - 1;
+      if (cut < longest ~/ 3) cut = window.lastIndexOf(' ');
+      if (cut <= 0) cut = longest - 1;
       final next = start + cut + 1;
       result.add((start, text[next - 1] == ' ' ? next - 1 : next));
       start = next;

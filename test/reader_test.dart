@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:book_shelf/audio/narrator.dart';
+import 'package:book_shelf/audio/voice_store.dart';
 import 'package:book_shelf/data/library.dart';
 import 'package:book_shelf/data/store.dart';
 import 'package:book_shelf/ui/reader.dart';
@@ -51,6 +52,7 @@ void main() {
           home: ReaderScreen(
             library: library,
             narrator: Narrator(SilentSpeech()),
+            voices: VoiceStore(folder),
             book: book,
             open: open,
           ),

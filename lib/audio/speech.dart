@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_tts/flutter_tts.dart';
 
+import 'spoken_hindi.dart';
 import 'spoken_text.dart';
 
 /// What the narrator needs from a voice.
@@ -25,6 +26,9 @@ abstract interface class SpeechEngine {
 
 class SpeechException implements Exception {}
 
+/// The natural voice for this language was not downloaded.
+class VoiceNotHere extends SpeechException {}
+
 const slowestSpeed = 0.25;
 const fastestSpeed = 4.0;
 
@@ -33,6 +37,7 @@ class Voice {
 
   /// Marks the voices that come with the app.
   static const natural = 'natural';
+  static const naturalHindi = 'natural-hi';
 
   final String name;
   final String locale;
@@ -40,7 +45,10 @@ class Voice {
   /// A few words on how it sounds.
   final String about;
 
-  bool get isNatural => locale == natural;
+  bool get isNatural => locale == natural || isHindi;
+
+  /// Whether it reads Hindi. The other voices read English.
+  bool get isHindi => locale == naturalHindi;
 
   @override
   bool operator ==(Object other) =>
@@ -72,7 +80,12 @@ class PhoneSpeech implements SpeechEngine {
   Completer<bool>? _waiting;
   void Function(int)? _onProgress;
   bool _started = false;
-  bool _languageSet = false;
+
+  /// The voice chosen for English. Null for the phone's own choice.
+  Voice? _voice;
+
+  /// Whether the phone is set to Hindi. Null before anything was spoken.
+  bool? _hindi;
 
   void _finish(bool complete) {
     final waiting = _waiting;
@@ -89,9 +102,17 @@ class PhoneSpeech implements SpeechEngine {
     final waiting = _waiting = Completer<bool>();
     _started = false;
     _onProgress = onProgress;
-    if (!_languageSet) {
-      await _tts.setLanguage('en-US');
-      _languageSet = true;
+    final hindi = isHindi(text);
+    if (hindi != _hindi) {
+      if (hindi && await _tts.isLanguageAvailable('hi-IN') != true) {
+        _waiting = null;
+        throw SpeechException();
+      }
+      final voice = _voice;
+      hindi || voice == null
+          ? await _tts.setLanguage(hindi ? 'hi-IN' : 'en-US')
+          : await _tts.setVoice({'name': voice.name, 'locale': voice.locale});
+      _hindi = hindi;
     }
     if (waiting.isCompleted) return waiting.future;
     // progress counts letters, so then the text must stay as printed
@@ -142,16 +163,16 @@ class PhoneSpeech implements SpeechEngine {
 
   @override
   Future<void> setVoice(Voice voice) async {
-    _languageSet = true;
-    await _tts.setVoice({'name': voice.name, 'locale': voice.locale});
+    _voice = voice;
+    _hindi = null; // applied with the next sentence
   }
 
   @override
   Future<void> rest() async {}
 }
 
-/// Reads with a natural voice, and with the phone's own voice when that was
-/// chosen or when the natural one cannot run.
+/// Reads with natural voices, and with the phone's own voice when that was
+/// chosen for English or when a natural one cannot run.
 class BookSpeech implements SpeechEngine {
   BookSpeech({required this.natural, required this.phone, this.onFallback});
 
@@ -161,22 +182,29 @@ class BookSpeech implements SpeechEngine {
   /// Called when the phone's voice has to step in.
   void Function()? onFallback;
 
-  bool _usePhone = false;
-  double _speed = 1;
+  bool _phoneReadsEnglish = false;
+  bool _phoneReadsHindi = false;
 
-  SpeechEngine get _engine => _usePhone ? phone : natural;
+  /// The one that spoke last.
+  late SpeechEngine _current = natural;
+
+  SpeechEngine _engineFor(String text) =>
+      (isHindi(text) ? _phoneReadsHindi : _phoneReadsEnglish) ? phone : natural;
 
   @override
   Future<bool> speak(
     String text, {
     void Function(int offset)? onProgress,
   }) async {
-    if (!_usePhone) {
+    _current = _engineFor(text);
+    if (_current == natural) {
       try {
         return await natural.speak(text, onProgress: onProgress);
+      } on VoiceNotHere {
+        _current = phone; // it may arrive at any time, so ask again next time
       } on SpeechException {
-        _usePhone = true;
-        await phone.setSpeed(_speed);
+        isHindi(text) ? _phoneReadsHindi = true : _phoneReadsEnglish = true;
+        _current = phone;
         onFallback?.call();
       }
     }
@@ -184,15 +212,20 @@ class BookSpeech implements SpeechEngine {
   }
 
   @override
-  void prepare(List<String> texts) => _engine.prepare(texts);
+  void prepare(List<String> texts) => natural.prepare([
+    for (final text in texts)
+      if (_engineFor(text) == natural) text,
+  ]);
 
   @override
-  Future<void> stop() => _engine.stop();
+  Future<void> stop() => _current.stop();
 
+  /// Both keep the speed, because a book can switch between them.
   @override
-  Future<bool> setSpeed(double speed) {
-    _speed = speed;
-    return _engine.setSpeed(speed);
+  Future<bool> setSpeed(double speed) async {
+    final phoneIsLive = await phone.setSpeed(speed);
+    final naturalIsLive = await natural.setSpeed(speed);
+    return _current == phone ? phoneIsLive : naturalIsLive;
   }
 
   @override
@@ -208,10 +241,13 @@ class BookSpeech implements SpeechEngine {
 
   @override
   Future<void> setVoice(Voice voice) async {
-    await _engine.stop();
-    _usePhone = !voice.isNatural;
-    await _engine.setVoice(voice);
-    await _engine.setSpeed(_speed);
+    await stop();
+    if (voice.isHindi) {
+      _phoneReadsHindi = false;
+    } else {
+      _phoneReadsEnglish = !voice.isNatural;
+    }
+    await (voice.isNatural ? natural : phone).setVoice(voice);
   }
 
   @override

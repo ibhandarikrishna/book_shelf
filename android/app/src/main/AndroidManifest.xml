@@ -3,6 +3,9 @@
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
+    <!-- Only for downloading natural voices, see lib/audio/voice_store.dart.
+         Books, notes and pages are never sent anywhere. -->
+    <uses-permission android:name="android.permission.INTERNET"/>
     <application
         android:label="Book Shelf"
         android:allowBackup="false"
@@ -49,6 +52,10 @@
                 <action android:name="android.intent.action.MEDIA_BUTTON"/>
             </intent-filter>
         </receiver>
+        <!-- Text recognition would send usage statistics to Google with this -->
+        <service
+            android:name="com.google.android.datatransport.runtime.backends.TransportBackendDiscovery"
+            tools:node="remove" />
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

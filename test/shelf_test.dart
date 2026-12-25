@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:book_shelf/audio/narrator.dart';
+import 'package:book_shelf/audio/voice_store.dart';
 import 'package:book_shelf/data/app_lock.dart';
 import 'package:book_shelf/data/library.dart';
 import 'package:book_shelf/data/store.dart';
@@ -58,6 +59,7 @@ void main() {
           library: Library(store, folder),
           narrator: Narrator(SilentSpeech()),
           lock: AppLock(store, _NoOwnerCheck()),
+          voices: VoiceStore(folder),
         ),
       ),
     );
@@ -105,6 +107,7 @@ void main() {
           library: Library(store, folder),
           narrator: Narrator(SilentSpeech()),
           lock: AppLock(store, _NoOwnerCheck()),
+          voices: VoiceStore(folder),
         ),
       ),
     );
@@ -162,6 +165,7 @@ void main() {
           library: Library(store, folder),
           narrator: Narrator(SilentSpeech()),
           lock: AppLock(store, _NoOwnerCheck()),
+          voices: VoiceStore(folder),
         ),
       ),
     );
@@ -265,6 +269,7 @@ void main() {
           library: Library(store, folder),
           narrator: Narrator(SilentSpeech()),
           lock: AppLock(store, _NoOwnerCheck()),
+          voices: VoiceStore(folder),
         ),
       ),
     );

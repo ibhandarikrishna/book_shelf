@@ -28,11 +28,19 @@ class VoiceWorker {
   final _waiting = <int, Completer<void>>{};
   int _next = 0;
 
-  static Future<VoiceWorker> start(String folder) async {
+  /// [language] is the code the model expects. More [steps] sound cleaner but
+  /// take longer.
+  static Future<VoiceWorker> start(
+    String folder, {
+    required String language,
+    required int steps,
+  }) async {
     final port = ReceivePort();
     final isolate = await Isolate.spawn(_work, (
       port.sendPort,
       folder,
+      language,
+      steps,
     ), debugName: 'voice');
     final replies = port.asBroadcastStream();
     final first = await replies.first;
@@ -61,8 +69,8 @@ class VoiceWorker {
   }
 }
 
-Future<void> _work((SendPort, String) start) async {
-  final (replies, folder) = start;
+Future<void> _work((SendPort, String, String, int) start) async {
+  final (replies, folder, language, steps) = start;
   final sherpa.OfflineTts voice;
   try {
     sherpa.initBindings();
@@ -97,8 +105,8 @@ Future<void> _work((SendPort, String) start) async {
         text: text,
         config: sherpa.OfflineTtsGenerationConfig(
           sid: number,
-          numSteps: _steps,
-          extra: const {'lang': 'en'},
+          numSteps: steps,
+          extra: {'lang': language},
         ),
       );
       if (sound.samples.isEmpty) throw const VoiceWorkerException();
@@ -118,11 +126,7 @@ Future<void> _work((SendPort, String) start) async {
   voice.free();
 }
 
-/// More steps sound cleaner but take longer. With eight, a speech recogniser
-/// misheard nothing in tests.
-const _steps = 8;
-
-final _sentenceEnd = RegExp(r'''[.!?…]["'”’)\]]*$''');
+final _sentenceEnd = RegExp(r'''[.!?…।]["'”’)\]]*$''');
 
 /// Makes a WAV file with an even loudness, without the silence around the
 /// speech, and with a natural [pause] in seconds after it.

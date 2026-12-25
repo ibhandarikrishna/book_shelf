@@ -5,20 +5,28 @@ import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
+import '../audio/voice_store.dart';
 import '../data/app_lock.dart';
 import '../data/backup.dart';
 import '../data/library.dart';
 import '../data/store.dart';
 import 'bookcase.dart';
 import 'dialogs.dart';
+import 'voice_downloads.dart';
 import 'woodwork.dart';
 
-/// Categories, app lock and backups.
+/// Categories, voices, app lock and backups.
 class SettingsScreen extends StatefulWidget {
-  const SettingsScreen({super.key, required this.library, required this.lock});
+  const SettingsScreen({
+    super.key,
+    required this.library,
+    required this.lock,
+    required this.voices,
+  });
 
   final Library library;
   final AppLock lock;
+  final VoiceStore voices;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -285,6 +293,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       title: const Text('Create a category'),
                       onTap: _addFolder,
                     ),
+                  ]),
+                  _shelf('Voices', 6, [
+                    for (final pack in VoicePack.values)
+                      VoicePackTile(voices: widget.voices, pack: pack),
+                    const VoiceLicenceTile(),
                   ]),
                   _shelf('App lock', 5, [_lockTiles()]),
                   _shelf('Backup', 2, [

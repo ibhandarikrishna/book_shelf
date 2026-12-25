@@ -19,15 +19,14 @@ abstract interface class NarratedBook {
 }
 
 enum NarratorMessage {
-  noText('This page has no readable text. It may be a scanned picture.'),
-  skipped('Skipped pages without readable text.'),
+  noText('No words were found on this page. It may be a picture.'),
+  skipped('Skipped pages without words.'),
   finished('You have reached the end of the book.'),
   phoneVoice(
     'The natural voice could not start, so your phone’s voice is reading.',
   ),
   voiceProblem(
-    'The voice could not start. Check that an English voice is installed '
-    "in your phone's text-to-speech settings.",
+    'No voice could read this. Tap the voice button to download a natural one.',
   );
 
   const NarratorMessage(this.text);
@@ -348,8 +347,12 @@ class Narrator extends BaseAudioHandler with ChangeNotifier {
     await _speech.setSpeed(_speed);
     try {
       await _speech.speak(
-        'Hello. I’m ${voice.isNatural ? voice.name : 'your phone’s voice'}. '
-        'Shall we pick up where we left off?',
+        voice.isHindi
+            ? 'नमस्ते, मेरा नाम ${voice.name == 'Asha' ? 'आशा' : 'कबीर'} है। '
+                  'चलिए, कहानी आगे पढ़ते हैं।'
+            : 'Hello. I’m '
+                  '${voice.isNatural ? voice.name : 'your phone’s voice'}. '
+                  'Shall we pick up where we left off?',
       );
     } on SpeechException {
       onMessage?.call(NarratorMessage.voiceProblem);
@@ -359,7 +362,8 @@ class Narrator extends BaseAudioHandler with ChangeNotifier {
   /// Whether anything was read since the book was opened.
   bool _spoke = false;
 
-  static bool _continues(String text) => RegExp(r'^[a-z]').hasMatch(text);
+  static bool _continues(String text) =>
+      RegExp(r'^[a-z\u0904-\u0939]').hasMatch(text);
 
   static String _join(String a, String b) => RegExp(r'[a-z][-‐]$').hasMatch(a)
       ? '${a.substring(0, a.length - 1)}$b'

@@ -1,6 +1,9 @@
+import 'spoken_hindi.dart';
+
 /// Rewrites text the way a person would read it out loud. Printed shorthand
 /// and capitals confuse a voice that reads exactly what it sees.
 String spokenText(String text) {
+  if (isHindi(text)) return spokenHindi(text);
   var result = text;
   for (final (pattern, spoken) in _shorthand) {
     result = result.replaceAllMapped(pattern, spoken);

@@ -4,6 +4,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../audio/narrator.dart';
 import '../audio/speech.dart';
+import '../audio/spoken_hindi.dart';
+import '../audio/voice_store.dart';
 import '../data/library.dart';
 import '../data/store.dart';
 import '../pdf/open_book.dart';
@@ -14,6 +16,7 @@ import 'contents.dart';
 import 'dialogs.dart';
 import 'listening.dart';
 import 'page_picture.dart';
+import 'voice_downloads.dart';
 import 'woodwork.dart';
 
 class ReaderScreen extends StatefulWidget {
@@ -21,6 +24,7 @@ class ReaderScreen extends StatefulWidget {
     super.key,
     required this.library,
     required this.narrator,
+    required this.voices,
     required this.book,
     required this.open,
     this.slide = false,
@@ -28,6 +32,7 @@ class ReaderScreen extends StatefulWidget {
 
   final Library library;
   final Narrator narrator;
+  final VoiceStore voices;
   final Book book;
   final OpenBook open;
 
@@ -353,7 +358,8 @@ class _ReaderScreenState extends State<ReaderScreen>
     if (page != null && mounted) _jump(page.clamp(1, pageCount));
   }
 
-  static const _voice = 'reader_voice', _voiceLocale = 'reader_voice_locale';
+  static String _voiceSetting({required bool hindi}) =>
+      hindi ? 'hindi_voice' : 'reader_voice';
 
   Future<void> _voices() async {
     List<Voice> voices;
@@ -362,8 +368,16 @@ class _ReaderScreenState extends State<ReaderScreen>
     } on Exception {
       voices = const [];
     }
-    final name = await _store.setting(_voice);
-    final locale = await _store.setting(_voiceLocale);
+    final chosen = <Voice>[];
+    for (final hindi in [true, false]) {
+      final setting = _voiceSetting(hindi: hindi);
+      final name = await _store.setting(setting);
+      final locale = await _store.setting('${setting}_locale');
+      final voice = name == null || locale == null
+          ? voices.where((v) => v.isNatural && v.isHindi == hindi).firstOrNull
+          : Voice(name, locale);
+      if (voice != null) chosen.add(voice);
+    }
     if (!mounted) return;
     final wasPlaying = _narrator.playing;
     await showModalBottomSheet<void>(
@@ -372,13 +386,13 @@ class _ReaderScreenState extends State<ReaderScreen>
       showDragHandle: true,
       builder: (_) => VoiceSheet(
         narrator: _narrator,
+        store: widget.voices,
         voices: voices,
-        chosen: name == null || locale == null
-            ? voices.where((voice) => voice.isNatural).firstOrNull
-            : Voice(name, locale),
+        chosen: chosen,
         onChosen: (voice) async {
-          await _store.saveSetting(_voice, voice.name);
-          await _store.saveSetting(_voiceLocale, voice.locale);
+          final setting = _voiceSetting(hindi: voice.isHindi);
+          await _store.saveSetting(setting, voice.name);
+          await _store.saveSetting('${setting}_locale', voice.locale);
         },
       ),
     );
@@ -386,6 +400,25 @@ class _ReaderScreenState extends State<ReaderScreen>
     // a voice may still be introducing itself
     if (!_narrator.playing) await _narrator.pause();
     if (wasPlaying) await _narrator.play();
+  }
+
+  /// Languages whose voice was offered since the app started.
+  static final _offered = <VoicePack>{};
+
+  Future<void> _play() async {
+    final words = (await sentences(_page)).map((s) => s.text).join(' ');
+    final pack = isHindi(words) ? VoicePack.hindi : VoicePack.english;
+    if (!mounted) return;
+    if (words.isNotEmpty && !widget.voices.has(pack) && _offered.add(pack)) {
+      final start = await showModalBottomSheet<bool>(
+        context: context,
+        isScrollControlled: true,
+        showDragHandle: true,
+        builder: (_) => VoiceOffer(voices: widget.voices, pack: pack),
+      );
+      if (start != true || !mounted) return;
+    }
+    await _narrator.play();
   }
 
   Future<void> _speeds() => showModalBottomSheet<void>(
@@ -724,7 +757,7 @@ class _ReaderScreenState extends State<ReaderScreen>
             icon: Icon(
               playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
             ),
-            onPressed: playing ? _narrator.pause : _narrator.play,
+            onPressed: playing ? _narrator.pause : _play,
           ),
           button(
             'Next sentence',

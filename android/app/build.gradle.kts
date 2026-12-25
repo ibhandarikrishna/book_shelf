@@ -58,6 +58,7 @@ android {
             signingConfig = signingConfigs.getByName(
                 if (hasReleaseSigning) "release" else "debug",
             )
+            proguardFiles("proguard-rules.pro")
         }
     }
 }
@@ -81,6 +82,11 @@ kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
     }
+}
+
+dependencies {
+    // Recognises Hindi and English print. Comes with the app and works offline.
+    implementation("com.google.mlkit:text-recognition-devanagari:16.0.1")
 }
 
 flutter {

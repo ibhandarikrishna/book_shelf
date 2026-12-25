@@ -8,6 +8,7 @@ import 'package:pdfrx/pdfrx.dart';
 
 import '../pdf/chapters.dart';
 import '../pdf/open_book.dart';
+import '../pdf/page_reader.dart';
 import 'comics.dart';
 import 'store.dart';
 
@@ -23,10 +24,13 @@ class DuplicateBook implements Exception {
 
 /// Copies books into the app and removes them again.
 class Library {
-  Library(this.store, this.folder);
+  Library(this.store, this.folder, {this.reader});
 
   final Store store;
   final Directory folder;
+
+  /// Reads pages that are only pictures, and Hindi pages.
+  final PageReader? reader;
 
   File fileOf(Book book) => File(p.join(folder.path, book.file));
   File coverOf(Book book) => File(p.join(folder.path, book.cover));
@@ -118,6 +122,7 @@ class Library {
   ) async => switch (book.kind) {
     BookKind.pdf => PdfBook(
       await PdfDocument.openFile(fileOf(book).path, passwordProvider: password),
+      reader: reader,
     ),
     BookKind.comic => await ComicBook.openFolder(Directory(fileOf(book).path)),
   };

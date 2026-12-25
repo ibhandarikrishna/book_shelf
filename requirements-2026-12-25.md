@@ -8,7 +8,7 @@
 An offline app that keeps PDF books on a shelf, lets you read them with a realistic page curl, and reads them aloud like an audiobook.
 
 **Platforms:** Android first, then iOS and macOS.
-**Language for audio:** English.
+**Languages for audio:** English and Hindi.
 **Audience:** personal use by one person. No login.
 **Main focus:** reading PDFs and listening to them. Everything else comes second.
 **Reference app:** SideBooks (PDF & comic viewer), which the user reads with today. It is a guide for the shelf, page curl and chapter list, not a design to copy exactly.
@@ -77,7 +77,7 @@ The last-read page is automatic (R4). Bookmarks are pages the reader chooses to 
 
 | ID | Requirement | Priority |
 |---|---|---|
-| A1 | Read the book aloud in English from the current page | Must |
+| A1 | Read the book aloud in English or Hindi from the current page, choosing the language by itself | Must |
 | A2 | Play, pause, and resume from the same sentence or closer | Must |
 | A3 | Change speed from 0.25x to 4x; remember the speed for each book | Must |
 | A4 | Skip back or forward one sentence | Must |
@@ -85,11 +85,12 @@ The last-read page is automatic (R4). Bookmarks are pages the reader chooses to 
 | A6 | Highlight the sentence being read | Must |
 | A7 | Keep playing with the screen off, with lock-screen and headphone controls | Must |
 | A8 | Pause for phone calls and when headphones are unplugged | Must |
-| A9 | Choose among the available English voices, with natural, human-sounding voices as the default | Must |
+| A9 | Choose one voice for English and one for Hindi, with natural, human-sounding voices as the default | Must |
+| A14 | Download the natural voices of a language, or delete them, in Settings. A broken download continues where it stopped | Must |
 | A10 | Join words split across lines, and skip repeated headers, footers and page numbers where they can be detected | Must |
 | A11 | Clearly say when a page has no readable text (a scan) | Must |
 | A12 | Sleep timer | Later |
-| A13 | Read scanned books using on-device text recognition (OCR) | Later, if needed |
+| A13 | Read scanned books, and Hindi books whose stored text is faulty, using on-device text recognition (OCR) | Must (Android) |
 
 ### 2.6 Chapters
 
@@ -111,7 +112,7 @@ The last-read page is automatic (R4). Bookmarks are pages the reader chooses to 
 3. **Text of the printed contents page**, reading lines such as "Chapter 3 ..... 45". Printed page 45 is often not the 45th page of the PDF because of the cover and introduction, so the app must work out the difference and check that the chapter title appears on the target page.
 4. **Added by hand**, when the other methods fail.
 
-Scanned books without a built-in outline or links need chapters added by hand until OCR is available.
+Scanned books without a built-in outline or links need chapters added by hand. OCR is only used for reading aloud so far.
 
 ### 2.7 Comic files
 
@@ -127,7 +128,7 @@ Comic pages are pictures, so audiobook mode is not available for them.
 
 ## 3. Quality requirements
 
-- **Offline:** every Must feature works in airplane mode. The one possible exception is a one-time download of the phone's English voice.
+- **Offline:** every Must feature works in airplane mode. The only exception is the one-time download of a natural voice; until then the phone's own voice reads.
 - **Privacy:** no account, ads or tracking. Books and notes stay on the device.
 - **Speed (targets):** a typical book opens within 2 seconds; page curl runs at 60 frames per second on a mid-range phone; audio starts within 1 second.
 - **Large books:** a 1,000-page PDF works without running out of memory.
@@ -135,7 +136,7 @@ Comic pages are pictures, so audiobook mode is not available for them.
 
 ## 4. Not included in the first release
 
-EPUB and other formats not listed above, cloud sync, accounts or login, a book store, editing PDFs, and languages other than English.
+EPUB and other formats not listed above, cloud sync, accounts or login, a book store, editing PDFs, and languages other than English and Hindi.
 
 DRM-protected books, such as most purchased Kindle books, cannot be opened.
 
@@ -143,11 +144,13 @@ DRM-protected books, such as most purchased Kindle books, cannot be opened.
 
 | Risk | Effect | Plan |
 |---|---|---|
-| Scanned PDFs contain pictures, not text | Cannot be read aloud | Show a clear message; if this affects the user's books, plan OCR then |
+| Scanned PDFs contain pictures, not text | Words must be recognised first, with some mistakes | OCR on the device. In tests about 1 letter in 100 was wrong on clean pages, more on old or faint print |
+| Many Hindi PDFs store faulty text | Copied text is wrong although the page looks right | Hindi pages are always read from their picture |
 | Multi-column pages, tables and footnotes | Audio may read in the wrong order | Focus on single-column books first; test with real books |
 | Printed contents pages have many layouts | Some chapters may be missed or point to the wrong page | Prefer the built-in outline; check titles on the target page; allow corrections |
 | Android has no built-in pause for speech | Resume may be imprecise | Speak sentence by sentence and save the position |
-| Voice quality differs between phones | May sound robotic | Natural voices come with the app. The phone's voice only steps in if they cannot run |
+| Voice quality differs between phones | May sound robotic | The app offers a natural voice the first time a book is read aloud. The phone's voice reads until it is there |
+| The place voices are downloaded from may disappear | New phones cannot get natural voices | Two places: the project's own GitHub release `voices-1`, then a mirror. Every file is checked, so a changed file is never used |
 | Natural voices need a fairly fast processor | An old phone may pause between sentences at high speed | Sentences are made ahead of time; test at 4x on the real phone |
 | RAR is a proprietary format | A few old or unusual RAR files cannot be opened | `koni_rar` reads RAR 4 and 5; converting to CBZ is the fallback |
 | Forgotten app-lock password | Reader is locked out, with no account to reset it | The phone's fingerprint, face or PIN also unlocks the app. A phone without any of these gets a warning before the lock is turned on |
@@ -166,8 +169,10 @@ DRM-protected books, such as most purchased Kindle books, cannot be opened.
 | Decision | Choice | Notes |
 |---|---|---|
 | How to build it | **Flutter** | One codebase for Android, iOS and macOS. Kotlin Multiplatform, fully native and React Native were considered |
-| Audiobook voice | **Natural voice on the device: Supertonic 2** | Ten voices, included in the app, no internet. About 30 times faster than Kokoro in tests, with fewer misread words. Adds about 110 MB to the app. Cloud voices are ruled out because they need internet |
-| Scanned books | **No OCR for now** | Reading normal PDFs aloud comes first. If the user's books turn out to be scans, OCR gets planned then |
+| Audiobook voice | **Natural voice on the device: Supertonic 2** | Ten voices that share one set of files, so they are downloaded and deleted together. No internet after the download. About 30 times faster than Kokoro in tests, with fewer misread words. Takes 96 MB on the phone. Cloud voices are ruled out because they need internet |
+| Scanned books | **OCR on the device** | Added together with Hindi, which needs it. Android only for now. Recognition runs on the phone, and the part that would send usage statistics to Google is removed |
+| Hindi voice | **Supertonic 3 on the device** | Two voices, Asha and Kabir. The Piper Hindi voices do not allow commercial use or have unclear terms. Takes 145 MB on the phone |
+| Voices and app size | **Not in the app; download or delete them in Settings** | Keeps the app at about 75 MB instead of 280 MB. The files are in GitHub Releases: free, no login, large files allowed. Google Drive blocks large downloads, and databases are not made for them. The internet is used for nothing else |
 | Audience | **Personal use, no login** | Installed directly on the phone; no store listing needed |
 | Forgotten app password | **Unlock with the phone's own lock** | Fingerprint, face or PIN. The lock keeps people out of the app; it does not encrypt the books |
 | Covers on the shelf | **A mix of full covers and spines** | About half the books face out; every spine carries a small cover |
@@ -185,7 +190,8 @@ DRM-protected books, such as most purchased Kindle books, cannot be opened.
 | Comics | `archive` for CBZ and ZIP, `koni_rar` for CBR and RAR | MIT licences, no native code. Works with small test files on an emulator |
 | App lock | `local_auth` for the phone's own lock | In use; works with a PIN on an emulator |
 | Database | SQLite through `sqflite` | In use; simpler than `drift` for this app |
-| Natural voice | `sherpa_onnx` with Supertonic 2, played by `just_audio` | In use; keeps up at 4x on an emulator. Model licence: OpenRAIL-M |
+| Text recognition | `google_mlkit_text_recognition` with the Devanagari model | In use on Android; about 0.15 seconds per page on an emulator. No Hindi on iOS |
+| Natural voice | `sherpa_onnx` with Supertonic 2 (English) and 3 (Hindi), played by `just_audio` | In use; keeps up at 4x on an emulator. Model licence: OpenRAIL-M |
 
 Suggested minimum: Android 8.0.
 
@@ -198,7 +204,7 @@ Suggested minimum: Android 8.0.
 5. **SideBooks features:** slide turning, reading direction, folder categories and shelf accents, app lock, then comic files
 6. **Polish and install the finished Android app**
 7. **iOS, then macOS**
-8. **Later features:** OCR if needed, highlights, search
+8. **Later features:** OCR on iOS, highlights, search
 
 ## 10. The first release is done when
 

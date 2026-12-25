@@ -11,10 +11,11 @@ import 'package:pdfrx/pdfrx.dart';
 import 'audio/narrator.dart';
 import 'audio/natural_speech.dart';
 import 'audio/speech.dart';
-import 'audio/voice_files.dart';
+import 'audio/voice_store.dart';
 import 'data/app_lock.dart';
 import 'data/library.dart';
 import 'data/store.dart';
+import 'pdf/page_reader.dart';
 import 'ui/lock_screen.dart';
 import 'ui/shelf.dart';
 import 'ui/theme.dart';
@@ -30,14 +31,14 @@ Future<void> main() async {
   await folder.create(recursive: true);
   final store = await Store.open(p.join(folder.path, 'library.db'));
 
-  final voiceFiles = VoiceFiles(Directory(support));
-  final speech = BookSpeech(
-    natural: NaturalSpeech(
-      voiceFiles,
-      Directory(p.join((await getTemporaryDirectory()).path, 'speech')),
-    ),
-    phone: PhoneSpeech(),
+  final voices = VoiceStore(Directory(support));
+  await voices.load();
+  final natural = NaturalSpeech(
+    voices,
+    Directory(p.join((await getTemporaryDirectory()).path, 'speech')),
   );
+  voices.onDelete = natural.rest;
+  final speech = BookSpeech(natural: natural, phone: PhoneSpeech());
   final narrator = await AudioService.init(
     builder: () => Narrator(speech),
     config: const AudioServiceConfig(
@@ -60,13 +61,12 @@ Future<void> main() async {
 
   runApp(
     BookShelfApp(
-      library: Library(store, folder),
+      library: Library(store, folder, reader: PhonePageReader()),
       narrator: narrator,
       lock: lock,
+      voices: voices,
     ),
   );
-  // copied once, in the background, so that it is there before it is needed
-  voiceFiles.install().ignore();
 }
 
 /// Pauses for calls, other audio and unplugged headphones.
@@ -91,13 +91,15 @@ Future<void> _connectAudio(Narrator narrator) async {
 }
 
 Future<void> _restoreVoice(Store store, Narrator narrator) async {
-  final name = await store.setting('reader_voice');
-  final locale = await store.setting('reader_voice_locale');
-  if (name == null || locale == null) return;
-  try {
-    await narrator.speech.setVoice(Voice(name, locale));
-  } on Exception {
-    // the voice was removed from the phone; the default one is used
+  for (final setting in const ['reader_voice', 'hindi_voice']) {
+    final name = await store.setting(setting);
+    final locale = await store.setting('${setting}_locale');
+    if (name == null || locale == null) continue;
+    try {
+      await narrator.speech.setVoice(Voice(name, locale));
+    } on Exception {
+      // the voice was removed from the phone; the default one is used
+    }
   }
 }
 
@@ -107,11 +109,13 @@ class BookShelfApp extends StatefulWidget {
     required this.library,
     required this.narrator,
     required this.lock,
+    required this.voices,
   });
 
   final Library library;
   final Narrator narrator;
   final AppLock lock;
+  final VoiceStore voices;
 
   @override
   State<BookShelfApp> createState() => _BookShelfAppState();
@@ -173,6 +177,7 @@ class _BookShelfAppState extends State<BookShelfApp>
       library: widget.library,
       narrator: widget.narrator,
       lock: _lock,
+      voices: widget.voices,
     ),
   );
 }
