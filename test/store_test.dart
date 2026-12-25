@@ -1,0 +1,85 @@
+import 'package:book_shelf/data/store.dart';
+import 'package:book_shelf/pdf/chapters.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+void main() {
+  late Store store;
+  sqfliteFfiInit();
+
+  setUp(() async {
+    store = await Store.open(
+      inMemoryDatabasePath,
+      factory: databaseFactoryFfiNoIsolate,
+    );
+  });
+  tearDown(() => store.close());
+
+  Future<int> add(String title) => store.addBook(
+    title: title,
+    file: '$title.pdf',
+    cover: '$title.png',
+    pages: 100,
+    chapters: const [FoundChapter('One', 5, 0, ChapterSource.outline)],
+  );
+
+  test('remembers page, audio position and speed', () async {
+    final id = await add('A');
+    await store.savePage(id, 42);
+    await store.saveAudio(id, 42, 7);
+    await store.saveSpeed(id, 1.5);
+    final b = await store.book(id);
+    expect(
+      (b.lastPage, b.audioPage, b.audioSentence, b.speed),
+      (
+        42, 42, 7, 1.5, //
+      ),
+    );
+  });
+
+  test('sorts and searches, including special characters', () async {
+    await add('zebra');
+    await add('100% Apple');
+    final sorted = await store.books(sort: ShelfSort.title);
+    expect(sorted.map((b) => b.title), ['100% Apple', 'zebra']);
+    expect(await store.books(search: '%'), hasLength(1));
+    expect(await store.books(search: 'ZEB'), hasLength(1));
+  });
+
+  test('bookmarks toggle and notes can be edited', () async {
+    final id = await add('A');
+    await store.toggleBookmark(id, 9);
+    await store.toggleBookmark(id, 3);
+    expect(await store.bookmarks(id), [3, 9]);
+    await store.toggleBookmark(id, 9);
+    expect(await store.bookmarks(id), [3]);
+
+    await store.saveNote(id, 4, 'first');
+    final note = (await store.notes(id)).single;
+    await store.saveNote(id, 4, 'second', id: note.id);
+    expect((await store.notes(id)).single.text, 'second');
+  });
+
+  test('removing a book removes everything that belongs to it', () async {
+    final id = await add('A');
+    final other = await add('B');
+    await store.toggleBookmark(id, 1);
+    await store.saveNote(id, 1, 'x');
+    await store.deleteBook(id);
+    expect(await store.bookmarks(id), isEmpty);
+    expect(await store.notes(id), isEmpty);
+    expect(await store.chapters(id), isEmpty);
+    expect(await store.chapters(other), hasLength(1));
+  });
+
+  test('chapters can be corrected and removed', () async {
+    final id = await add('A');
+    final c = (await store.chapters(id)).single;
+    await store.saveChapter(id, 'Uno', 6, id: c.id);
+    await store.saveChapter(id, 'Zero', 2);
+    final all = await store.chapters(id);
+    expect(all.map((c) => (c.title, c.page)), [('Zero', 2), ('Uno', 6)]);
+    await store.deleteChapter(all.first.id);
+    expect(await store.chapters(id), hasLength(1));
+  });
+}
