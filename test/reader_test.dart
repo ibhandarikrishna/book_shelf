@@ -1,7 +1,6 @@
 import 'dart:io';
 
 import 'package:book_shelf/audio/narrator.dart';
-import 'package:book_shelf/audio/speech.dart';
 import 'package:book_shelf/data/library.dart';
 import 'package:book_shelf/data/store.dart';
 import 'package:book_shelf/ui/reader.dart';
@@ -10,19 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pdfrx/pdfrx.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
-class SilentSpeech implements SpeechEngine {
-  @override
-  Future<bool> speak(String text, {void Function(int)? onProgress}) async =>
-      false;
-  @override
-  Future<void> stop() async {}
-  @override
-  Future<void> setSpeed(double speed) async {}
-  @override
-  Future<List<Voice>> voices() async => [];
-  @override
-  Future<void> setVoice(Voice voice) async {}
-}
+import 'silent_speech.dart';
 
 void main() {
   sqfliteFfiInit();

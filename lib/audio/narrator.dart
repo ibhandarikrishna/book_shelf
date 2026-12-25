@@ -22,6 +22,9 @@ enum NarratorMessage {
   noText('This page has no readable text. It may be a scanned picture.'),
   skipped('Skipped pages without readable text.'),
   finished('You have reached the end of the book.'),
+  phoneVoice(
+    'The natural voice could not start, so your phone’s voice is reading.',
+  ),
   voiceProblem(
     'The voice could not start. Check that an English voice is installed '
     "in your phone's text-to-speech settings.",
@@ -73,6 +76,8 @@ class Narrator extends BaseAudioHandler with ChangeNotifier {
     _spoke = false;
     _speed = speed;
     _sentences = const [];
+    // so that the first sentence starts at once when play is tapped
+    unawaited(_prepare(book, page, sentence, _run, count: 1));
     mediaItem.add(
       MediaItem(id: book.title, title: book.title, artUri: book.cover),
     );
@@ -84,6 +89,7 @@ class Narrator extends BaseAudioHandler with ChangeNotifier {
     _sentences = const [];
     await super.stop();
     _publish(AudioProcessingState.idle);
+    await _speech.rest();
   }
 
   /// Moves to [page], from its first sentence, and keeps playing if it was.
@@ -119,8 +125,8 @@ class Narrator extends BaseAudioHandler with ChangeNotifier {
   @override
   Future<void> setSpeed(double speed) async {
     _speed = speed;
-    if (_playing) {
-      // engines apply a new speed only to the next sentence
+    final live = await _speech.setSpeed(speed);
+    if (_playing && !live) {
       await _halt();
       await play();
     } else {
@@ -233,21 +239,14 @@ class Narrator extends BaseAudioHandler with ChangeNotifier {
         await _save();
         if (run != _run) return;
 
-        final sentence = sentences[_index];
-        // A sentence cut by the page end is spoken together with its other
-        // half, so that there is no pause in the middle of it.
-        Sentence? rest;
-        if (_index == sentences.length - 1 &&
-            !sentence.isComplete &&
-            page < book.pageCount) {
-          final next = await book.sentences(page + 1);
-          if (run != _run) return;
-          if (next.isNotEmpty && _continues(next.first.text)) rest = next.first;
-        }
-        final joined = rest == null
-            ? sentence.text
-            : _join(sentence.text, rest.text);
+        final (text: joined, :rest) = await _piece(book, page, _index);
+        if (run != _run) return;
         final switchAt = joined.length - (rest?.text.length ?? 0);
+        unawaited(
+          rest == null
+              ? _prepare(book, page, _index + 1, run)
+              : _prepare(book, page + 1, 1, run),
+        );
 
         void turnPage() {
           _page = page + 1;
@@ -283,6 +282,77 @@ class Narrator extends BaseAudioHandler with ChangeNotifier {
       if (run != _run) return;
       onMessage?.call(NarratorMessage.voiceProblem);
       await pause();
+    }
+  }
+
+  /// What to say at one position. A sentence cut by the page end is spoken
+  /// together with its other half, so that there is no pause in the middle.
+  Future<({String text, Sentence? rest})> _piece(
+    NarratedBook book,
+    int page,
+    int index,
+  ) async {
+    final sentences = await book.sentences(page);
+    final sentence = sentences[index];
+    if (index == sentences.length - 1 &&
+        !sentence.isComplete &&
+        page < book.pageCount) {
+      final next = await book.sentences(page + 1);
+      if (next.isNotEmpty && _continues(next.first.text)) {
+        return (text: _join(sentence.text, next.first.text), rest: next.first);
+      }
+    }
+    return (text: sentence.text, rest: null);
+  }
+
+  /// Lets the voice work ahead on the sentences from here on.
+  Future<void> _prepare(
+    NarratedBook book,
+    int page,
+    int index,
+    int run, {
+    int count = 3,
+  }) async {
+    final texts = <String>[];
+    try {
+      for (var pages = 0; pages < 3 && texts.length < count;) {
+        if (page > book.pageCount) break;
+        if (index >= (await book.sentences(page)).length) {
+          page++;
+          pages++;
+          index = 0;
+          continue;
+        }
+        final (:text, :rest) = await _piece(book, page, index);
+        texts.add(text);
+        if (rest == null) {
+          index++;
+        } else {
+          page++;
+          index = 1;
+        }
+      }
+    } on Exception {
+      return; // the book was closed, or the page is damaged
+    }
+    if (run == _run && identical(book, _book)) _speech.prepare(texts);
+  }
+
+  /// Lets the reader hear [voice]. Stops the book first.
+  Future<void> sample(Voice voice) async {
+    await pause();
+    final run = _run;
+    await _speech.setVoice(voice);
+    if (activate != null && !await activate!()) return;
+    if (run != _run) return;
+    await _speech.setSpeed(_speed);
+    try {
+      await _speech.speak(
+        'Hello. I’m ${voice.isNatural ? voice.name : 'your phone’s voice'}. '
+        'Shall we pick up where we left off?',
+      );
+    } on SpeechException {
+      onMessage?.call(NarratorMessage.voiceProblem);
     }
   }
 

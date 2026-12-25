@@ -100,9 +100,10 @@ class _BookPagesState extends State<BookPages> {
 
   @override
   void dispose() {
-    widget.controller
-      .._page = _page
-      .._view = null;
+    // a new view may have taken over the controller already
+    if (identical(widget.controller._view, this)) {
+      widget.controller._view = null;
+    }
     _release();
     super.dispose();
   }
@@ -122,7 +123,7 @@ class _BookPagesState extends State<BookPages> {
 
   void _reached(int page) {
     if (page == _page) return;
-    _page = page;
+    _page = widget.controller._page = page;
     widget.onPageChanged(page);
   }
 

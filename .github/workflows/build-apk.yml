@@ -36,6 +36,9 @@ jobs:
       - name: Install Flutter dependencies
         run: flutter pub get
 
+      - name: Download the natural voice
+        run: ./tool/get_voice.sh
+
       - name: Run tests
         run: flutter test
 
@@ -61,14 +64,15 @@ jobs:
           echo "::warning::Release signing secrets are incomplete. This APK is debug-signed, uploaded as an artifact, and will not be published as the latest release."
           flutter build apk --release --target-platform android-arm64
 
-      - name: Rename APK
-        run: cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/book_shelf.apk
+      # GitHub does not allow spaces in the names of release files
+      - name: Name the release file
+        run: cp "build/app/outputs/flutter-apk/Book Shelf.apk" Book-Shelf.apk
 
       - name: Upload APK as workflow artifact
         uses: actions/upload-artifact@v4
         with:
           name: book-shelf-release
-          path: build/app/outputs/flutter-apk/book_shelf.apk
+          path: build/app/outputs/flutter-apk/Book Shelf.apk
 
       - name: Publish latest APK release
         if: ${{ env.ANDROID_KEYSTORE_BASE64 != '' && env.ANDROID_KEYSTORE_PASSWORD != '' && env.ANDROID_KEY_ALIAS != '' && env.ANDROID_KEY_PASSWORD != '' }}
@@ -76,8 +80,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete latest --yes --cleanup-tag || true
-          gh release create latest build/app/outputs/flutter-apk/book_shelf.apk \
+          gh release create latest Book-Shelf.apk \
             --prerelease \
             --target "${GITHUB_SHA}" \
             --title "Latest Book Shelf APK" \
-            --notes "Release APK built from ${GITHUB_SHA}. Download book_shelf.apk and install it on your Android device."
+            --notes "Release APK built from ${GITHUB_SHA}. Download Book-Shelf.apk and install it on your Android device."

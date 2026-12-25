@@ -9,7 +9,9 @@ import '../data/app_lock.dart';
 import '../data/backup.dart';
 import '../data/library.dart';
 import '../data/store.dart';
+import 'bookcase.dart';
 import 'dialogs.dart';
+import 'woodwork.dart';
 
 /// Categories, app lock and backups.
 class SettingsScreen extends StatefulWidget {
@@ -224,61 +226,89 @@ class _SettingsScreenState extends State<SettingsScreen> {
     ),
   );
 
+  /// One group of settings, as a shelf of the bookcase.
+  Widget _shelf(String label, int look, List<Widget> rows) => ShelfBay(
+    seed: 200 + look * 17,
+    tag: ShelfTag(label: label, look: ShelfLook.of(look)),
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(2, 14, 2, 8),
+      child: Paper(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: rows,
+        ),
+      ),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) => PopScope(
     canPop: _busy == null,
     child: Scaffold(
-      appBar: AppBar(title: const Text('Settings')),
+      backgroundColor: Wood.of(context).page,
+      appBar: const WoodAppBar(title: 'Settings'),
       body: SafeArea(
+        bottom: false,
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 640),
+            constraints: const BoxConstraints(maxWidth: 680),
             child: AbsorbPointer(
               absorbing: _busy != null,
               child: ListView(
-                padding: const EdgeInsets.only(bottom: 24),
+                padding: EdgeInsets.fromLTRB(
+                  10,
+                  14,
+                  10,
+                  MediaQuery.paddingOf(context).bottom + 20,
+                ),
                 children: [
                   if (_busy case final busy?)
                     Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('$busy…'),
-                          const SizedBox(height: 8),
-                          const LinearProgressIndicator(),
-                        ],
+                      padding: const EdgeInsets.only(bottom: 14),
+                      child: Paper(
+                        padding: const EdgeInsets.all(16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('$busy…'),
+                            const SizedBox(height: 8),
+                            const LinearProgressIndicator(),
+                          ],
+                        ),
                       ),
                     ),
-                  const SheetHeading('Shelf categories'),
-                  for (final folder in _folders) _folderTile(folder),
-                  ListTile(
-                    leading: const Icon(Icons.create_new_folder_outlined),
-                    title: const Text('Create a category'),
-                    onTap: _addFolder,
-                  ),
-                  const SheetHeading('App lock'),
-                  _lockTiles(),
-                  const SheetHeading('Backup'),
-                  ListTile(
-                    leading: const Icon(Icons.save_alt_rounded),
-                    title: const Text('Save a backup'),
-                    subtitle: const Text(
-                      'One file with your books, notes, bookmarks and places. '
-                      'You choose where it goes. The app password does not '
-                      'protect it.',
+                  _shelf('Categories', 1, [
+                    for (final folder in _folders) _folderTile(folder),
+                    ListTile(
+                      leading: const Icon(Icons.create_new_folder_outlined),
+                      title: const Text('Create a category'),
+                      onTap: _addFolder,
                     ),
-                    onTap: _save,
-                  ),
-                  ListTile(
-                    leading: const Icon(Icons.restore_rounded),
-                    title: const Text('Restore a backup'),
-                    subtitle: const Text(
-                      'Adds back what is missing. Nothing on your shelf is '
-                      'removed.',
+                  ]),
+                  _shelf('App lock', 5, [_lockTiles()]),
+                  _shelf('Backup', 2, [
+                    ListTile(
+                      leading: const Icon(Icons.save_alt_rounded),
+                      title: const Text('Save a backup'),
+                      subtitle: const Text(
+                        'One file with your books, notes, bookmarks and '
+                        'places. You choose where it goes. The app password '
+                        'does not protect it.',
+                      ),
+                      onTap: _save,
                     ),
-                    onTap: _restore,
-                  ),
+                    ListTile(
+                      leading: const Icon(Icons.restore_rounded),
+                      title: const Text('Restore a backup'),
+                      subtitle: const Text(
+                        'Adds back what is missing. Nothing on your shelf is '
+                        'removed.',
+                      ),
+                      onTap: _restore,
+                    ),
+                  ]),
+                  const BookcaseBase(),
                 ],
               ),
             ),

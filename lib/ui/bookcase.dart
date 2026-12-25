@@ -56,6 +56,20 @@ class Wood {
     glow: Color(0xCCFFD877),
   );
 
+  /// Dark wood for bars and the reading desk. The same by day and night, so
+  /// that cream text on it always has enough contrast.
+  static const walnut = Wood._(
+    page: Color(0xFF2B1C12),
+    paper: Color(0xFFFBF1DA),
+    front: Color(0xFF66432A),
+    light: Color(0xFF7B5536),
+    dark: Color(0xFF442B19),
+    back: Color(0xFF50351F),
+    backDark: Color(0xFF332114),
+    line: Color(0xFF1F130B),
+    glow: Color(0x99FFDF85),
+  );
+
   static Wood of(BuildContext context) =>
       Theme.of(context).brightness == Brightness.dark ? _night : _day;
 
@@ -63,6 +77,15 @@ class Wood {
 
   /// Text and icons on paper, tags and light books.
   static const ink = Color(0xFF2E1D12);
+
+  /// Quieter text on paper.
+  static const softInk = Color(0xFF5A4030);
+
+  /// Text and icons on dark wood.
+  static const cream = Color(0xFFFFF6E3);
+
+  /// Buttons and progress on paper.
+  static const accent = Color(0xFF7C3B14);
 }
 
 /// The colours, icon and objects that make one category's shelf its own.
@@ -413,7 +436,13 @@ class ShelfBay extends StatelessWidget {
   );
 }
 
-void _grain(Canvas canvas, Rect r, Color color, int seed, {bool tall = false}) {
+void paintGrain(
+  Canvas canvas,
+  Rect r,
+  Color color,
+  int seed, {
+  bool tall = false,
+}) {
   final random = math.Random(seed);
   final paint = Paint()
     ..color = color
@@ -438,14 +467,14 @@ void _grain(Canvas canvas, Rect r, Color color, int seed, {bool tall = false}) {
   canvas.drawPath(lines, paint);
 }
 
-Paint _outline(Color color, [double width = 1.5]) => Paint()
+Paint inkLine(Color color, [double width = 1.5]) => Paint()
   ..color = color
   ..style = PaintingStyle.stroke
   ..strokeWidth = width
   ..strokeJoin = StrokeJoin.round
   ..strokeCap = StrokeCap.round;
 
-void _paintBoard(Canvas canvas, Rect r, Wood wood, int seed) {
+void paintBoard(Canvas canvas, Rect r, Wood wood, int seed) {
   canvas.drawRect(
     r,
     Paint()
@@ -456,8 +485,8 @@ void _paintBoard(Canvas canvas, Rect r, Wood wood, int seed) {
         stops: const [0, 0.5, 1],
       ).createShader(r),
   );
-  _grain(canvas, r, wood.dark.withValues(alpha: 0.55), seed);
-  canvas.drawRect(r, _outline(wood.line));
+  paintGrain(canvas, r, wood.dark.withValues(alpha: 0.55), seed);
+  canvas.drawRect(r, inkLine(wood.line));
 }
 
 void _paintPost(Canvas canvas, Rect r, Wood wood, int seed) {
@@ -469,8 +498,8 @@ void _paintPost(Canvas canvas, Rect r, Wood wood, int seed) {
         stops: const [0, 0.55, 1],
       ).createShader(r),
   );
-  _grain(canvas, r, wood.dark.withValues(alpha: 0.6), seed, tall: true);
-  final line = _outline(wood.line);
+  paintGrain(canvas, r, wood.dark.withValues(alpha: 0.6), seed, tall: true);
+  final line = inkLine(wood.line);
   canvas
     ..drawLine(r.topLeft, r.bottomLeft, line)
     ..drawLine(r.topRight, r.bottomRight, line);
@@ -492,12 +521,12 @@ void _bulb(Canvas canvas, Offset at, Wood wood) {
     )
     ..drawOval(
       Rect.fromCenter(center: at, width: 5.4, height: 7),
-      _outline(const Color(0xFF9A6A22), 0.8),
+      inkLine(const Color(0xFF9A6A22), 0.8),
     );
 }
 
-void _lights(Canvas canvas, Path wire, Wood wood, {double every = 34}) {
-  canvas.drawPath(wire, _outline(wood.line, 1.1));
+void paintLights(Canvas canvas, Path wire, Wood wood, {double every = 34}) {
+  canvas.drawPath(wire, inkLine(wood.line, 1.1));
   for (final metric in wire.computeMetrics()) {
     final count = math.max(1, (metric.length / every).round());
     for (var i = 0; i < count; i++) {
@@ -511,7 +540,7 @@ void _lights(Canvas canvas, Path wire, Wood wood, {double every = 34}) {
   }
 }
 
-void _paintWall(Canvas canvas, Rect r, Wood wood) => canvas.drawRect(
+void paintWall(Canvas canvas, Rect r, Wood wood) => canvas.drawRect(
   r,
   Paint()
     ..shader = LinearGradient(
@@ -538,8 +567,8 @@ class _BayPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final w = size.width, h = size.height;
     final wall = Rect.fromLTRB(_post, 0, w - _post, h);
-    _paintWall(canvas, wall, wood);
-    _grain(
+    paintWall(canvas, wall, wood);
+    paintGrain(
       canvas,
       wall,
       wood.backDark.withValues(alpha: 0.6),
@@ -552,7 +581,7 @@ class _BayPainter extends CustomPainter {
       canvas.drawLine(
         Offset(x, 0),
         Offset(x, h),
-        _outline(wood.dark.withValues(alpha: 0.75), 1.2),
+        inkLine(wood.dark.withValues(alpha: 0.75), 1.2),
       );
     }
 
@@ -576,12 +605,12 @@ class _BayPainter extends CustomPainter {
     final ledge = Rect.fromLTRB(_post, h - _ledge - 5, w - _post, h);
     canvas
       ..drawRect(ledge, Paint()..color = wood.light)
-      ..drawLine(ledge.topLeft, ledge.topRight, _outline(wood.dark, 1));
+      ..drawLine(ledge.topLeft, ledge.topRight, inkLine(wood.dark, 1));
 
     _paintPost(canvas, Rect.fromLTWH(0, 0, _post, h), wood, seed + 1);
     _paintPost(canvas, Rect.fromLTWH(w - _post, 0, _post, h), wood, seed + 2);
     if (board) {
-      _paintBoard(canvas, Rect.fromLTWH(0, 0, w, _board), wood, seed + 3);
+      paintBoard(canvas, Rect.fromLTWH(0, 0, w, _board), wood, seed + 3);
     }
 
     for (final (x, side) in [(_post / 2, 1.0), (w - _post / 2, -1.0)]) {
@@ -598,7 +627,7 @@ class _BayPainter extends CustomPainter {
           from + step,
         );
       }
-      _lights(canvas, wire, wood, every: 62);
+      paintLights(canvas, wire, wood, every: 62);
     }
     if (board) {
       final gap = tagged ? math.min(w * 0.18, 90.0) : 0.0;
@@ -606,7 +635,7 @@ class _BayPainter extends CustomPainter {
         (_post, w / 2 - gap),
         (w / 2 + gap, w - _post),
       ]) {
-        _lights(
+        paintLights(
           canvas,
           Path()
             ..moveTo(from, _board - 4)
@@ -676,10 +705,10 @@ class _CrownPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final w = size.width, h = size.height;
     const top = 26.0;
-    _paintWall(canvas, Rect.fromLTRB(_post, top, w - _post, h), wood);
+    paintWall(canvas, Rect.fromLTRB(_post, top, w - _post, h), wood);
     _paintPost(canvas, Rect.fromLTRB(0, top, _post, h), wood, 21);
     _paintPost(canvas, Rect.fromLTRB(w - _post, top, w, h), wood, 22);
-    _paintBoard(canvas, Rect.fromLTWH(0, top, w, 24), wood, 23);
+    paintBoard(canvas, Rect.fromLTWH(0, top, w, 24), wood, 23);
   }
 }
 
@@ -694,7 +723,7 @@ class _BannerPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final w = size.width, h = size.height;
-    final line = _outline(wood.line, 1.6);
+    final line = inkLine(wood.line, 1.6);
     final tailPaint = Paint()
       ..color = Color.lerp(wood.paper, const Color(0xFFC79A5C), 0.28)!;
     canvas.drawShadow(
@@ -788,9 +817,9 @@ class _BasePainter extends CustomPainter {
     for (final (left, seed) in [(0.0, 31), (w - _post, 32)]) {
       final leg = Rect.fromLTWH(left, 0, _post, h);
       _paintPost(canvas, leg, wood, seed);
-      canvas.drawLine(leg.bottomLeft, leg.bottomRight, _outline(wood.line));
+      canvas.drawLine(leg.bottomLeft, leg.bottomRight, inkLine(wood.line));
     }
-    _paintBoard(canvas, Rect.fromLTWH(0, 0, w, _board), wood, 33);
+    paintBoard(canvas, Rect.fromLTWH(0, 0, w, _board), wood, 33);
   }
 }
 
@@ -887,13 +916,9 @@ class _TagPainter extends CustomPainter {
     canvas
       ..drawShadow(shape, Colors.black, 4, false)
       ..drawPath(shape, Paint()..color = color)
-      ..drawPath(shape, _outline(line))
+      ..drawPath(shape, inkLine(line))
       ..drawCircle(Offset(19, h / 2), 4, Paint()..color = line)
-      ..drawCircle(
-        Offset(19, h / 2),
-        5,
-        _outline(const Color(0xFFB98A4A), 1.6),
-      );
+      ..drawCircle(Offset(19, h / 2), 5, inkLine(const Color(0xFFB98A4A), 1.6));
   }
 }
 
@@ -912,21 +937,25 @@ class PaperNote extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final wood = Wood.of(context);
     return DecoratedBox(
-      decoration: BoxDecoration(
-        color: wood.paper,
-        borderRadius: BorderRadius.circular(radius),
-        border: Border.all(color: wood.line, width: 1.4),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x55000000),
-            blurRadius: 5,
-            offset: Offset(1, 3),
-          ),
-        ],
-      ),
+      decoration: decorationOf(context, radius: radius),
       child: Padding(padding: padding, child: child),
+    );
+  }
+
+  static BoxDecoration decorationOf(BuildContext context, {double radius = 8}) {
+    final wood = Wood.of(context);
+    return BoxDecoration(
+      color: wood.paper,
+      borderRadius: BorderRadius.circular(radius),
+      border: Border.all(color: wood.line, width: 1.4),
+      boxShadow: const [
+        BoxShadow(
+          color: Color(0x55000000),
+          blurRadius: 5,
+          offset: Offset(1, 3),
+        ),
+      ],
     );
   }
 }
@@ -1355,7 +1384,7 @@ class _SpinePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final w = size.width, h = size.height;
     const top = 9.0, depth = 7.0;
-    final outline = _outline(line);
+    final outline = inkLine(line);
     final side = Path()
       ..moveTo(w, top)
       ..lineTo(w + depth, 0)
@@ -1380,7 +1409,7 @@ class _SpinePainter extends CustomPainter {
       canvas.drawLine(
         Offset(depth * t + 2, top * (1 - t)),
         Offset(w + depth * t - 2, top * (1 - t)),
-        _outline(const Color(0x998E6B42), 0.8),
+        inkLine(const Color(0x998E6B42), 0.8),
       );
     }
 
@@ -1401,7 +1430,7 @@ class _SpinePainter extends CustomPainter {
           ).createShader(spine.outerRect),
       )
       ..drawRRect(spine, outline);
-    final band = _outline(ink.withValues(alpha: 0.6), 1.1);
+    final band = inkLine(ink.withValues(alpha: 0.6), 1.1);
     for (final y in [top + 5, h - footer, h - 5]) {
       canvas.drawLine(Offset(4, y), Offset(w - 4, y), band);
     }

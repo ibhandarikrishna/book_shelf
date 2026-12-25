@@ -9,7 +9,9 @@ import 'package:path_provider/path_provider.dart';
 import 'package:pdfrx/pdfrx.dart';
 
 import 'audio/narrator.dart';
+import 'audio/natural_speech.dart';
 import 'audio/speech.dart';
+import 'audio/voice_files.dart';
 import 'data/app_lock.dart';
 import 'data/library.dart';
 import 'data/store.dart';
@@ -23,14 +25,21 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await pdfrxFlutterInitialize();
 
-  final folder = Directory(
-    p.join((await getApplicationSupportDirectory()).path, 'books'),
-  );
+  final support = (await getApplicationSupportDirectory()).path;
+  final folder = Directory(p.join(support, 'books'));
   await folder.create(recursive: true);
   final store = await Store.open(p.join(folder.path, 'library.db'));
 
+  final voiceFiles = VoiceFiles(Directory(support));
+  final speech = BookSpeech(
+    natural: NaturalSpeech(
+      voiceFiles,
+      Directory(p.join((await getTemporaryDirectory()).path, 'speech')),
+    ),
+    phone: PhoneSpeech(),
+  );
   final narrator = await AudioService.init(
-    builder: () => Narrator(PhoneSpeech()),
+    builder: () => Narrator(speech),
     config: const AudioServiceConfig(
       androidNotificationChannelId: 'dev.bookshelf.audio',
       androidNotificationChannelName: 'Audiobook',
@@ -42,6 +51,8 @@ Future<void> main() async {
   narrator.onMessage = (message) => _messenger.currentState?.showSnackBar(
     SnackBar(content: Text(message.text), duration: const Duration(seconds: 6)),
   );
+  speech.onFallback = () =>
+      narrator.onMessage?.call(NarratorMessage.phoneVoice);
   await _restoreVoice(store, narrator);
 
   final lock = AppLock(store, PhoneOwnerCheck());
@@ -54,6 +65,8 @@ Future<void> main() async {
       lock: lock,
     ),
   );
+  // copied once, in the background, so that it is there before it is needed
+  voiceFiles.install().ignore();
 }
 
 /// Pauses for calls, other audio and unplugged headphones.
@@ -78,8 +91,8 @@ Future<void> _connectAudio(Narrator narrator) async {
 }
 
 Future<void> _restoreVoice(Store store, Narrator narrator) async {
-  final name = await store.setting('voice');
-  final locale = await store.setting('voice_locale');
+  final name = await store.setting('reader_voice');
+  final locale = await store.setting('reader_voice_locale');
   if (name == null || locale == null) return;
   try {
     await narrator.speech.setVoice(Voice(name, locale));

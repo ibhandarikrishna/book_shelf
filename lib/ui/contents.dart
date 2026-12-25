@@ -1,7 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../data/store.dart';
+import '../pdf/chapters.dart';
+import 'bookcase.dart';
 import 'dialogs.dart';
+import 'shelf_decor.dart';
+import 'woodwork.dart';
 
 /// Chapters, bookmarks and notes of a book. Pops with the page to open.
 class ContentsScreen extends StatefulWidget {
@@ -81,194 +85,302 @@ class _ContentsScreenState extends State<ContentsScreen> {
     await _store.saveChapter(_id, title, page, id: chapter?.id);
   }
 
-  Widget _empty(String text) => Center(
-    child: Padding(
-      padding: const EdgeInsets.all(40),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            Icons.auto_stories_outlined,
-            size: 38,
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-          ),
-          const SizedBox(height: 16),
-          Text(
-            text,
-            textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ],
-      ),
-    ),
-  );
+  /// A sheet of paper that is as long as its list.
+  Widget _sheet({required int count, required IndexedWidgetBuilder row}) =>
+      LayoutBuilder(
+        builder: (context, size) {
+          final side = ((size.maxWidth - 680) / 2).clamp(12.0, 400.0);
+          return ListView(
+            padding: EdgeInsets.fromLTRB(side, 34, side, 100),
+            children: [
+              Paper(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [for (var i = 0; i < count; i++) row(context, i)],
+                ),
+              ),
+            ],
+          );
+        },
+      );
 
   Widget _chapterList() {
     final chapters = _chapters;
     if (chapters == null) return const SizedBox.shrink();
     if (chapters.isEmpty) {
-      return _empty(
-        'No chapters were found in this book.\n'
-        'Tap "Add chapter" to make your own list.',
+      return const EmptyNote(
+        decor: Decor.teacups,
+        title: 'No chapters were found',
+        text: 'Tap “Add chapter” to make your own list.',
       );
     }
     final current = chapters.lastIndexWhere((c) => c.page <= widget.page);
-    return ListView.separated(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
-      itemCount: chapters.length,
-      itemBuilder: (_, i) {
-        final c = chapters[i];
-        return Padding(
-          padding: EdgeInsets.only(left: 18.0 * c.level),
-          child: Card(
-            margin: EdgeInsets.zero,
-            clipBehavior: Clip.antiAlias,
-            child: ListTile(
-              selected: i == current,
-              selectedTileColor: Theme.of(context).colorScheme.primaryContainer
-                  .withValues(alpha: 0.45),
-              leading: CircleAvatar(
-                backgroundColor: i == current
-                    ? Theme.of(context).colorScheme.primary
-                    : Theme.of(context).colorScheme.surfaceContainerHighest,
-                foregroundColor: i == current
-                    ? Theme.of(context).colorScheme.onPrimary
-                    : Theme.of(context).colorScheme.onSurfaceVariant,
-                child: Text('${c.page}'),
+    return LayoutBuilder(
+      builder: (context, size) {
+        final side = ((size.maxWidth - 680) / 2).clamp(12.0, 400.0);
+        // drawn row by row, because some books have hundreds of chapters
+        return CustomScrollView(
+          slivers: [
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(side, 34, side, 100),
+              sliver: DecoratedSliver(
+                decoration: PaperNote.decorationOf(context),
+                sliver: SliverPadding(
+                  // leaves the outline of the paper free
+                  padding: const EdgeInsets.fromLTRB(1.4, 14, 1.4, 14),
+                  sliver: SliverList.builder(
+                    itemCount: chapters.length + 1,
+                    itemBuilder: (_, i) => i == 0
+                        ? const Padding(
+                            padding: EdgeInsets.fromLTRB(20, 4, 20, 12),
+                            child: Text(
+                              'Contents',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontFamily: handFont,
+                                fontSize: 30,
+                                color: Wood.ink,
+                              ),
+                            ),
+                          )
+                        : _chapterRow(chapters[i - 1], i - 1 == current),
+                  ),
+                ),
               ),
-              title: Text(
-                c.title,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-              subtitle: Text('${c.source.label} · Page ${c.page}'),
-              onTap: () => _go(c.page),
-              trailing: PopupMenuButton<String>(
-                tooltip: 'Chapter options',
-                onSelected: (v) async {
-                  if (v == 'edit') {
-                    await _editChapter(c);
-                  } else if (await confirmDelete(
-                    context,
-                    'Remove chapter?',
-                    '"${c.title}" is removed from the list. The book is unchanged.',
-                  )) {
-                    await _store.deleteChapter(c.id);
-                  }
-                },
-                itemBuilder: (_) => const [
-                  PopupMenuItem(value: 'edit', child: Text('Edit')),
-                  PopupMenuItem(value: 'delete', child: Text('Remove')),
-                ],
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  /// One line of a printed contents page: title, dots, page number.
+  Widget _chapterRow(Chapter chapter, bool current) {
+    final top = chapter.level == 0;
+    final paper = Wood.of(context).paper;
+    final color = current
+        ? Color.alphaBlend(const Color(0x73F1C45A), paper)
+        : paper;
+    Widget onPaper(Widget child, EdgeInsets padding) => ColoredBox(
+      color: color,
+      child: Padding(padding: padding, child: child),
+    );
+    return Material(
+      color: color,
+      child: Row(
+        children: [
+          Expanded(
+            child: Semantics(
+              button: true,
+              selected: current,
+              label:
+                  '${chapter.title}, page ${chapter.page}'
+                  '${current ? ', you are here' : ''}',
+              excludeSemantics: true,
+              onTap: () => _go(chapter.page),
+              child: InkWell(
+                onTap: () => _go(chapter.page),
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    20 + 18.0 * chapter.level.clamp(0, 4),
+                    11,
+                    0,
+                    11,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Stack(
+                        alignment: Alignment.bottomCenter,
+                        children: [
+                          const Positioned.fill(
+                            child: CustomPaint(
+                              painter: LeaderPainter(Color(0xFF9A7B58)),
+                            ),
+                          ),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Flexible(
+                                child: onPaper(
+                                  Text(
+                                    chapter.title,
+                                    maxLines: 3,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontFamily: top ? handFont : null,
+                                      fontSize: top ? 19 : 15,
+                                      height: 1.25,
+                                      color: Wood.ink,
+                                    ),
+                                  ),
+                                  const EdgeInsets.only(right: 6),
+                                ),
+                              ),
+                              const SizedBox(width: 24),
+                              onPaper(
+                                Text(
+                                  '${chapter.page}',
+                                  style: const TextStyle(
+                                    fontFamily: handFont,
+                                    fontSize: 19,
+                                    height: 1.25,
+                                    color: Wood.ink,
+                                  ),
+                                ),
+                                const EdgeInsets.only(left: 6),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                      if (current || chapter.source == ChapterSource.unverified)
+                        Text(
+                          current
+                              ? 'You are here'
+                              : 'The page number may be off. Please check.',
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            height: 1.4,
+                            color: Wood.accent,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
               ),
             ),
           ),
-        );
-      },
-      separatorBuilder: (_, _) => const SizedBox(height: 8),
+          PopupMenuButton<String>(
+            tooltip: 'Options for ${chapter.title}',
+            iconColor: Wood.softInk,
+            onSelected: (choice) async {
+              if (choice == 'edit') {
+                await _editChapter(chapter);
+              } else if (await confirmDelete(
+                context,
+                'Remove chapter?',
+                '“${chapter.title}” is removed from the list. The book is '
+                    'unchanged.',
+              )) {
+                await _store.deleteChapter(chapter.id);
+              }
+            },
+            itemBuilder: (_) => [
+              PopupMenuItem(enabled: false, child: Text(chapter.source.label)),
+              const PopupMenuItem(value: 'edit', child: Text('Edit')),
+              const PopupMenuItem(value: 'delete', child: Text('Remove')),
+            ],
+          ),
+        ],
+      ),
     );
   }
 
   Widget _bookmarkList() => _bookmarks.isEmpty
-      ? _empty('No bookmarks yet.')
-      : ListView.separated(
-          padding: const EdgeInsets.all(16),
-          itemCount: _bookmarks.length,
-          itemBuilder: (_, index) {
+      ? const EmptyNote(
+          decor: Decor.gingerCat,
+          title: 'No bookmarks yet',
+          text: 'While reading, tap the ribbon at the top to mark a page.',
+        )
+      : _sheet(
+          count: _bookmarks.length,
+          row: (context, index) {
             final page = _bookmarks[index];
-            return Card(
-              margin: EdgeInsets.zero,
-              child: ListTile(
-                leading: Icon(
-                  Icons.bookmark_rounded,
-                  color: Theme.of(context).colorScheme.primary,
-                ),
-                title: Text('Page $page'),
-                subtitle: switch (_chapters
-                    ?.where((c) => c.page <= page)
-                    .lastOrNull) {
-                  final c? => Text(c.title),
-                  _ => null,
-                },
-                onTap: () => _go(page),
-                trailing: IconButton(
-                  tooltip: 'Remove bookmark',
-                  icon: const Icon(Icons.close_rounded),
-                  onPressed: () => _store.toggleBookmark(_id, page),
-                ),
+            final chapter = _chapters?.where((c) => c.page <= page).lastOrNull;
+            return ListTile(
+              leading: const Ribbon(width: 16, height: 34),
+              title: Text(
+                'Page $page',
+                style: const TextStyle(fontFamily: handFont, fontSize: 20),
+              ),
+              subtitle: chapter == null ? null : Text(chapter.title),
+              onTap: () => _go(page),
+              trailing: IconButton(
+                tooltip: 'Remove bookmark on page $page',
+                icon: const Icon(Icons.close_rounded),
+                onPressed: () => _store.toggleBookmark(_id, page),
               ),
             );
           },
-          separatorBuilder: (_, _) => const SizedBox(height: 8),
         );
 
   Widget _noteList() => _notes.isEmpty
-      ? _empty('No notes yet.')
-      : ListView.separated(
-          padding: const EdgeInsets.all(16),
-          itemCount: _notes.length,
-          itemBuilder: (_, index) {
-            final note = _notes[index];
-            return Card(
-              margin: EdgeInsets.zero,
-              child: NoteTile(
-                store: _store,
-                book: _id,
-                note: note,
-                onTap: () => _go(note.page),
-              ),
-            );
-          },
-          separatorBuilder: (_, _) => const SizedBox(height: 8),
+      ? const EmptyNote(
+          decor: Decor.mug,
+          title: 'No notes yet',
+          text: 'While reading, tap the note with a plus to write one.',
+        )
+      : _sheet(
+          count: _notes.length,
+          row: (context, index) => NoteTile(
+            store: _store,
+            book: _id,
+            note: _notes[index],
+            onTap: () => _go(_notes[index].page),
+          ),
         );
+
+  static const _tabColors = [
+    Color(0xFFF1D58E),
+    Color(0xFFE8B9B4),
+    Color(0xFFA9C8DA),
+  ];
 
   @override
   Widget build(BuildContext context) => DefaultTabController(
     length: 3,
     initialIndex: widget.tab,
-    child: Scaffold(
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Contents'),
-            Text(
-              widget.book.title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
+    child: Builder(
+      builder: (context) {
+        final tabs = DefaultTabController.of(context);
+        return ListenableBuilder(
+          listenable: tabs,
+          builder: (context, _) => Scaffold(
+            appBar: WoodAppBar(
+              title: widget.book.title,
+              lit: true,
+              bottom: TabBar(
+                indicator: TagIndicator(_tabColors[tabs.index]),
+                indicatorSize: TabBarIndicatorSize.tab,
+                dividerColor: Colors.transparent,
+                labelColor: Wood.ink,
+                unselectedLabelColor: Wood.cream,
+                labelStyle: const TextStyle(fontFamily: handFont, fontSize: 19),
+                labelPadding: const EdgeInsets.symmetric(horizontal: 10),
+                tabs: [
+                  for (final name in const ['Chapters', 'Bookmarks', 'Notes'])
+                    Tab(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(name),
+                      ),
+                    ),
+                ],
               ),
             ),
-          ],
-        ),
-        bottom: const TabBar(
-          indicatorSize: TabBarIndicatorSize.label,
-          dividerColor: Colors.transparent,
-          labelPadding: EdgeInsets.symmetric(horizontal: 20),
-          tabs: [
-            Tab(text: 'Chapters'),
-            Tab(text: 'Bookmarks'),
-            Tab(text: 'Notes'),
-          ],
-        ),
-      ),
-      body: TabBarView(
-        children: [
-          Scaffold(
-            body: _chapterList(),
-            floatingActionButton: FloatingActionButton.extended(
-              onPressed: _editChapter,
-              icon: const Icon(Icons.add),
-              label: const Text('Add chapter'),
+            floatingActionButton: tabs.index == 0
+                ? FloatingActionButton.extended(
+                    onPressed: _editChapter,
+                    icon: const Icon(Icons.add_rounded),
+                    label: const Text('Add chapter'),
+                  )
+                : null,
+            body: WoodBackdrop(
+              child: SafeArea(
+                top: false,
+                bottom: false,
+                child: TabBarView(
+                  children: [_chapterList(), _bookmarkList(), _noteList()],
+                ),
+              ),
             ),
           ),
-          _bookmarkList(),
-          _noteList(),
-        ],
-      ),
+        );
+      },
     ),
   );
 }

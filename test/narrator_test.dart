@@ -12,6 +12,10 @@ class FakeSpeech implements SpeechEngine {
   Completer<bool>? _now;
   bool broken = false;
 
+  /// Whether a new speed changes the sentence being spoken.
+  bool live = false;
+  List<String> prepared = [];
+
   /// Lets the current sentence end.
   Future<void> finish() async {
     _now!.complete(true);
@@ -34,7 +38,15 @@ class FakeSpeech implements SpeechEngine {
   }
 
   @override
-  Future<void> setSpeed(double speed) async => speeds.add(speed);
+  Future<bool> setSpeed(double speed) async {
+    speeds.add(speed);
+    return live;
+  }
+
+  @override
+  void prepare(List<String> texts) => prepared = texts;
+  @override
+  Future<void> rest() async {}
   @override
   Future<List<Voice>> voices() async => [];
   @override
@@ -122,6 +134,54 @@ void main() {
     expect(speech.speeds.last, 1.5);
     expect(speech.said, ['A.', 'A.']);
     expect(n.playing, isTrue);
+
+    // a voice that can change while speaking does not start over
+    speech.live = true;
+    await n.setSpeed(4);
+    await pumpEventQueue();
+    expect(speech.speeds.last, 4);
+    expect(speech.said, ['A.', 'A.']);
+    expect(n.playing, isTrue);
+  });
+
+  test('prepares exactly what is spoken next, across pages', () async {
+    final n = start(
+      FakeBook([
+        ['A.', 'B goes'],
+        ['on here.', 'C.'],
+        [],
+        ['D.'],
+      ]),
+    );
+    await pumpEventQueue();
+    expect(speech.prepared, ['A.']);
+    await n.play();
+    await pumpEventQueue();
+    expect(speech.prepared, ['B goes on here.', 'C.', 'D.']);
+    final next = speech.prepared;
+    for (var i = 0; i < 3; i++) {
+      await speech.finish();
+    }
+    expect(speech.said, ['A.', ...next]);
+  });
+
+  test('falls back to the voice of the phone', () async {
+    final natural = FakeSpeech()..broken = true, phone = FakeSpeech();
+    var told = 0;
+    final both = BookSpeech(
+      natural: natural,
+      phone: phone,
+      onFallback: () => told++,
+    );
+    await both.setSpeed(2);
+    unawaited(both.speak('A.'));
+    await pumpEventQueue();
+    await phone.finish();
+    unawaited(both.speak('B.'));
+    await pumpEventQueue();
+    expect(phone.said, ['A.', 'B.']);
+    expect(phone.speeds, [2]);
+    expect(told, 1);
   });
 
   test('a sentence split by a page break is read in one go', () async {

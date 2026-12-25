@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:book_shelf/audio/narrator.dart';
-import 'package:book_shelf/audio/speech.dart';
 import 'package:book_shelf/data/app_lock.dart';
 import 'package:book_shelf/data/library.dart';
 import 'package:book_shelf/data/store.dart';
@@ -14,19 +13,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pdfrx/pdfrx.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
-class _SilentSpeech implements SpeechEngine {
-  @override
-  Future<bool> speak(String text, {void Function(int)? onProgress}) async =>
-      false;
-  @override
-  Future<void> stop() async {}
-  @override
-  Future<void> setSpeed(double speed) async {}
-  @override
-  Future<List<Voice>> voices() async => [];
-  @override
-  Future<void> setVoice(Voice voice) async {}
-}
+import 'silent_speech.dart';
 
 class _Owner implements OwnerCheck {
   bool agrees = false;
@@ -43,7 +30,7 @@ class _Phone {
 
   final WidgetTester t;
   final owner = _Owner();
-  final narrator = Narrator(_SilentSpeech());
+  final narrator = Narrator(SilentSpeech());
   late final Store store;
   late final AppLock lock;
 
@@ -111,7 +98,15 @@ void main() {
     await phone.tap(find.text('printed'));
 
     await phone.tap(find.byTooltip('Reading speed'));
-    await phone.tap(find.text('1.5x'));
+    await phone.tap(find.text('4×').last);
+    expect(phone.narrator.speed, 4);
+    await phone.tap(find.text('0.25×').last);
+    expect(phone.narrator.speed, 0.25);
+    await phone.tap(find.byTooltip('Faster'));
+    expect(phone.narrator.speed, 0.3);
+    await phone.tap(find.text('1.5×'));
+    await t.tapAt(const Offset(200, 30));
+    await phone.settle();
     await phone.tap(find.byTooltip('Next chapter'));
     for (var i = 0; i < 2; i++) {
       await phone.tap(find.byTooltip('Next sentence'));
@@ -142,6 +137,20 @@ void main() {
       }
     });
   }
+
+  testWidgets('a chosen voice is kept', (t) async {
+    final phone = _Phone(t);
+    await phone.start(['printed.pdf']);
+    await phone.tap(find.text('printed'));
+    await phone.tap(find.byTooltip('Choose voice'));
+    expect(find.text('Phone voice 1'), findsNothing);
+    await phone.tap(find.text('Voices of your phone'));
+    await phone.tap(find.text('Phone voice 1'));
+    expect(
+      await t.runAsync(() => phone.store.setting('reader_voice')),
+      'en-gb-x-1',
+    );
+  });
 
   testWidgets('a chapter button offers the way back', (t) async {
     final phone = _Phone(t);

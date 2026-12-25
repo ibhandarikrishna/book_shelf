@@ -79,13 +79,13 @@ The last-read page is automatic (R4). Bookmarks are pages the reader chooses to 
 |---|---|---|
 | A1 | Read the book aloud in English from the current page | Must |
 | A2 | Play, pause, and resume from the same sentence or closer | Must |
-| A3 | Change speed from 0.5x to 2x; remember the speed for each book | Must |
+| A3 | Change speed from 0.25x to 4x; remember the speed for each book | Must |
 | A4 | Skip back or forward one sentence | Must |
 | A5 | Move to the next page automatically and keep reading | Must |
 | A6 | Highlight the sentence being read | Must |
 | A7 | Keep playing with the screen off, with lock-screen and headphone controls | Must |
 | A8 | Pause for phone calls and when headphones are unplugged | Must |
-| A9 | Choose among the available English voices | Must |
+| A9 | Choose among the available English voices, with natural, human-sounding voices as the default | Must |
 | A10 | Join words split across lines, and skip repeated headers, footers and page numbers where they can be detected | Must |
 | A11 | Clearly say when a page has no readable text (a scan) | Must |
 | A12 | Sleep timer | Later |
@@ -147,7 +147,8 @@ DRM-protected books, such as most purchased Kindle books, cannot be opened.
 | Multi-column pages, tables and footnotes | Audio may read in the wrong order | Focus on single-column books first; test with real books |
 | Printed contents pages have many layouts | Some chapters may be missed or point to the wrong page | Prefer the built-in outline; check titles on the target page; allow corrections |
 | Android has no built-in pause for speech | Resume may be imprecise | Speak sentence by sentence and save the position |
-| Voice quality differs between phones | May sound robotic | Voice picker; natural voice as an upgrade |
+| Voice quality differs between phones | May sound robotic | Natural voices come with the app. The phone's voice only steps in if they cannot run |
+| Natural voices need a fairly fast processor | An old phone may pause between sentences at high speed | Sentences are made ahead of time; test at 4x on the real phone |
 | RAR is a proprietary format | A few old or unusual RAR files cannot be opened | `koni_rar` reads RAR 4 and 5; converting to CBZ is the fallback |
 | Forgotten app-lock password | Reader is locked out, with no account to reset it | The phone's fingerprint, face or PIN also unlocks the app. A phone without any of these gets a warning before the lock is turned on |
 | Page curl on large PDF pages | May stutter | Prepare nearby pages in advance; test early on a real phone |
@@ -165,7 +166,7 @@ DRM-protected books, such as most purchased Kindle books, cannot be opened.
 | Decision | Choice | Notes |
 |---|---|---|
 | How to build it | **Flutter** | One codebase for Android, iOS and macOS. Kotlin Multiplatform, fully native and React Native were considered |
-| Audiobook voice | **Phone's built-in voice first** | A natural on-device voice (Piper or Kokoro) can come later. Cloud voices are ruled out because they need internet |
+| Audiobook voice | **Natural voice on the device: Supertonic 2** | Ten voices, included in the app, no internet. About 30 times faster than Kokoro in tests, with fewer misread words. Adds about 110 MB to the app. Cloud voices are ruled out because they need internet |
 | Scanned books | **No OCR for now** | Reading normal PDFs aloud comes first. If the user's books turn out to be scans, OCR gets planned then |
 | Audience | **Personal use, no login** | Installed directly on the phone; no store listing needed |
 | Forgotten app password | **Unlock with the phone's own lock** | Fingerprint, face or PIN. The lock keeps people out of the app; it does not encrypt the books |
@@ -184,7 +185,7 @@ DRM-protected books, such as most purchased Kindle books, cannot be opened.
 | Comics | `archive` for CBZ and ZIP, `koni_rar` for CBR and RAR | MIT licences, no native code. Works with small test files on an emulator |
 | App lock | `local_auth` for the phone's own lock | In use; works with a PIN on an emulator |
 | Database | SQLite through `sqflite` | In use; simpler than `drift` for this app |
-| Natural voice (later) | `sherpa_onnx` | Works offline; voice sizes, licences and speed still to be checked |
+| Natural voice | `sherpa_onnx` with Supertonic 2, played by `just_audio` | In use; keeps up at 4x on an emulator. Model licence: OpenRAIL-M |
 
 Suggested minimum: Android 8.0.
 
@@ -197,7 +198,7 @@ Suggested minimum: Android 8.0.
 5. **SideBooks features:** slide turning, reading direction, folder categories and shelf accents, app lock, then comic files
 6. **Polish and install the finished Android app**
 7. **iOS, then macOS**
-8. **Later features:** natural voice, OCR if needed, highlights, search
+8. **Later features:** OCR if needed, highlights, search
 
 ## 10. The first release is done when
 

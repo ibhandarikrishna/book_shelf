@@ -62,6 +62,21 @@ android {
     }
 }
 
+// Some plugins bring libraries for every kind of processor. Keep only those for
+// the platforms being built, which saves over 50 MB.
+val abiOfPlatform = mapOf(
+    "android-arm" to "armeabi-v7a",
+    "android-arm64" to "arm64-v8a",
+    "android-x64" to "x86_64",
+)
+val builtPlatforms = (findProperty("target-platform") as String?)?.split(",").orEmpty()
+if (builtPlatforms.isNotEmpty()) {
+    val unused = abiOfPlatform.filterKeys { it !in builtPlatforms }.values + "x86"
+    androidComponents.onVariants { variant ->
+        unused.forEach { variant.packaging.jniLibs.excludes.add("lib/$it/**") }
+    }
+}
+
 kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
@@ -70,4 +85,15 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+// Flutter always calls the finished file app-release.apk. This adds a copy
+// next to it that is named after the app.
+val nameApkAfterApp by tasks.registering(Copy::class) {
+    from(layout.buildDirectory.file("outputs/flutter-apk/app-release.apk"))
+    into(layout.buildDirectory.dir("outputs/flutter-apk"))
+    rename { "Book Shelf.apk" }
+}
+tasks.matching { it.name == "assembleRelease" }.configureEach {
+    finalizedBy(nameApkAfterApp)
 }

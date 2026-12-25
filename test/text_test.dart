@@ -1,3 +1,4 @@
+import 'package:book_shelf/audio/spoken_text.dart';
 import 'package:book_shelf/pdf/chapters.dart';
 import 'package:book_shelf/pdf/sentences.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -88,5 +89,22 @@ void main() {
       ContentsEntry('d', 30),
     ]);
     expect(kept.map((e) => e.title), ['a', 'c', 'd']);
+  });
+
+  test('rewrites print shorthand into words to say', () {
+    for (final (printed, spoken) in [
+      ('CHAPTER ONE', 'Chapter One'),
+      ('CHAPTER XIV: THE END', 'Chapter XIV: The End'),
+      ('NASA and the UNESCO list', 'NASA and the Unesco list'),
+      ('Mr. Hale left at 7:45.', 'Mr. Hale left at 7:45.'),
+      ('See Fig. 3 on p. 45.', 'See Figure 3 on page 45.'),
+      ('cats vs. dogs, e.g. mine', 'cats versus dogs, for example, mine'),
+      ('It grew 5% a year.[12]', 'It grew 5 percent a year.'),
+      ('• First point', 'First point'),
+      ('No. He said no.', 'No. He said no.'),
+      ('I AM', 'I AM'),
+    ]) {
+      expect(spokenText(printed), spoken);
+    }
   });
 }
