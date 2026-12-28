@@ -119,7 +119,7 @@ class ShelfLook {
     Color(0xFFF1D58E),
     Icons.auto_stories_rounded,
     [Color(0xFF8C3F34)],
-    [Decor.mug, Decor.fern, Decor.candle],
+    [],
   );
 
   static const _looks = [
@@ -134,7 +134,16 @@ class ShelfLook {
         Color(0xFF3F6848),
         Color(0xFF9DBBA4),
       ],
-      [Decor.mug, Decor.cottage, Decor.gingerCat, Decor.fern],
+      [
+        Decor.mug,
+        Decor.cottage,
+        Decor.gingerCat,
+        Decor.globe,
+        Decor.lantern,
+        Decor.journal,
+        Decor.fern,
+        Decor.quote,
+      ],
     ),
     ShelfLook(
       Color(0xFFE3BC8D),
@@ -147,7 +156,16 @@ class ShelfLook {
         Color(0xFFF0CE92),
         Color(0xFF6B3427),
       ],
-      [Decor.press, Decor.dog, Decor.candle, Decor.teacups],
+      [
+        Decor.press,
+        Decor.dog,
+        Decor.breakfast,
+        Decor.candle,
+        Decor.teacups,
+        Decor.clock,
+        Decor.checklist,
+        Decor.openBook,
+      ],
     ),
     ShelfLook(
       Color(0xFFF3DDA6),
@@ -160,7 +178,15 @@ class ShelfLook {
         Color(0xFF6D5426),
         Color(0xFFE3A469),
       ],
-      [Decor.pearls, Decor.calicoCat, Decor.fern, Decor.dog],
+      [
+        Decor.pearls,
+        Decor.puppy,
+        Decor.yarnBasket,
+        Decor.dog,
+        Decor.calicoCat,
+        Decor.fern,
+        Decor.roseCandle,
+      ],
     ),
     ShelfLook(
       Color(0xFFF6E29B),
@@ -173,7 +199,17 @@ class ShelfLook {
         Color(0xFFF2DD9C),
         Color(0xFFA7CDBB),
       ],
-      [Decor.sunrise, Decor.house, Decor.gingerCat, Decor.candle],
+      [
+        Decor.sunrise,
+        Decor.breakfast,
+        Decor.house,
+        Decor.flowers,
+        Decor.journal,
+        Decor.roseCandle,
+        Decor.blueChina,
+        Decor.lavender,
+        Decor.clock,
+      ],
     ),
     ShelfLook(
       Color(0xFFC8B6E2),
@@ -186,7 +222,16 @@ class ShelfLook {
         Color(0xFF6B4A86),
         Color(0xFF36406B),
       ],
-      [Decor.lamp, Decor.stars, Decor.blackCat, Decor.candle],
+      [
+        Decor.lamp,
+        Decor.stars,
+        Decor.blackCat,
+        Decor.moonLamp,
+        Decor.lantern,
+        Decor.brassStar,
+        Decor.openBook,
+        Decor.candle,
+      ],
     ),
     ShelfLook(
       Color(0xFFE8B9B4),
@@ -199,7 +244,17 @@ class ShelfLook {
         Color(0xFFE6D3AC),
         Color(0xFF52612E),
       ],
-      [Decor.teacups, Decor.fern, Decor.cottage, Decor.pearls],
+      [
+        Decor.flowers,
+        Decor.teapot,
+        Decor.lavender,
+        Decor.bust,
+        Decor.bookmarks,
+        Decor.brassHand,
+        Decor.roseCandle,
+        Decor.calicoCat,
+        Decor.quote,
+      ],
     ),
   ];
 }
@@ -233,12 +288,12 @@ class SpinePiece extends ShelfPiece {
   final double lean;
 }
 
-/// Books lying flat, with something resting on top.
+/// Books lying flat, often with something resting on top.
 class StackPiece extends ShelfPiece {
   const StackPiece(this.books, this.top, super.width);
 
   final List<Book> books;
-  final Decor top;
+  final Decor? top;
 }
 
 class DecorPiece extends ShelfPiece {
@@ -252,20 +307,24 @@ typedef ShelfRow = List<List<ShelfPiece>>;
 
 /// Places [books] on as many shelves as they need, keeping their order.
 ///
-/// [scale] grows the books with the system text size.
+/// Every shelf gets one to four props from [deck] where they fit, anywhere
+/// among the books. [scale] grows the books with the system text size.
 List<ShelfRow> arrangeShelves(
   List<Book> books,
   double width,
-  ShelfLook look, {
+  ShelfLook look,
+  PropDeck deck, {
   double scale = 1,
 }) {
   final tall = 1 + (scale - 1) * 0.6;
   final faceWidth = math.min(118 * scale, width);
   final stackWidth = 152 * scale;
-  final reserve = look.decor.map((d) => d.width).reduce(math.min) + _gap;
-  final cats = look.decor.where((d) => d.height < 60);
+  // room kept free for props: a good part of a wide shelf, one small prop on a
+  // phone, and nothing where that would push out the books
+  final kept = width > 500 ? width * 0.45 : 70 + _gap;
+  final reserve = width - kept < faceWidth ? 0.0 : kept;
   final rows = <ShelfRow>[];
-  var next = 0, decorTurn = 0, step = 0;
+  var next = 0, step = 0;
 
   SpinePiece spine(Book book) => SpinePiece(
     book,
@@ -275,19 +334,22 @@ List<ShelfRow> arrangeShelves(
 
   while (next < books.length) {
     final row = <List<ShelfPiece>>[];
+    final props = <Decor>[], onStacks = <Decor>[];
+    final most = 1 + deck.random.nextInt(4);
     var left = width;
 
-    bool addDecor() {
-      for (var i = 0; i < look.decor.length; i++) {
-        final kind = look.decor[(decorTurn + i) % look.decor.length];
-        if (kind.width <= left) {
-          row.add([DecorPiece(kind)]);
-          left -= kind.width + _gap;
-          decorTurn += i + 1;
-          return true;
-        }
+    void addProps(double room) {
+      while (props.length + onStacks.length < most) {
+        final kind = deck.deal(
+          room,
+          beside: [...props, ...onStacks],
+          liked: look.decor,
+        );
+        if (kind == null) return;
+        props.add(kind);
+        room -= kind.width + _gap;
+        left -= kind.width + _gap;
       }
-      return false;
     }
 
     bool addFace() {
@@ -298,12 +360,11 @@ List<ShelfRow> arrangeShelves(
     }
 
     bool addSpines() {
-      final room = left - (width > 240 ? reserve : 0);
       final group = <ShelfPiece>[];
       var used = 0.0;
       while (next < books.length && group.length < 4) {
         final piece = spine(books[next]);
-        if (used + piece.width > room) break;
+        if (used + piece.width > left) break;
         group.add(piece);
         used += piece.width;
         next++;
@@ -317,25 +378,27 @@ List<ShelfRow> arrangeShelves(
     bool addStack() {
       if (books.length - next < 2) return addSpines();
       if (stackWidth > left) return false;
-      row.add([
-        StackPiece(
-          books.sublist(next, next + 2),
-          cats.firstOrNull ?? Decor.calicoCat,
-          stackWidth,
-        ),
-      ]);
+      // a low prop from this shelf moves up onto the books
+      final top = props
+          .where((kind) => kind.low && kind.width <= stackWidth)
+          .firstOrNull;
+      if (top != null) {
+        props.remove(top);
+        onStacks.add(top);
+        left += top.width + _gap;
+      }
+      row.add([StackPiece(books.sublist(next, next + 2), top, stackWidth)]);
       left -= stackWidth + _gap;
       next += 2;
       return true;
     }
 
+    addProps(reserve - _gap);
     while (next < books.length) {
       final fits = switch (_mix[step % _mix.length]) {
         _Step.face => addFace(),
         _Step.spines => addSpines(),
         _Step.stack => addStack(),
-        // a full shelf simply goes without
-        _Step.decor => addDecor() || true,
       };
       if (!fits) {
         // a piece that never fits must not block the next shelf
@@ -349,8 +412,7 @@ List<ShelfRow> arrangeShelves(
       row.add([FacePiece(books[next++], faceWidth)]);
       left -= faceWidth + _gap;
     }
-    final objects = row.where((group) => group.first is DecorPiece).length;
-    for (var i = objects; i < look.decor.length && addDecor(); i++) {}
+    addProps(left);
 
     for (final group in row) {
       final last = group.last;
@@ -368,24 +430,24 @@ List<ShelfRow> arrangeShelves(
         );
       }
     }
+    for (final kind in props) {
+      row.insert(deck.random.nextInt(row.length + 1), [DecorPiece(kind)]);
+    }
     rows.add(row);
   }
   return rows;
 }
 
-enum _Step { face, spines, stack, decor }
+enum _Step { face, spines, stack }
 
 /// About half the books show their cover.
 const _mix = [
   _Step.face,
   _Step.spines,
-  _Step.decor,
   _Step.face,
   _Step.face,
-  _Step.decor,
   _Step.face,
   _Step.stack,
-  _Step.decor,
 ];
 
 const _leanAngle = 0.1;
@@ -434,6 +496,94 @@ class ShelfBay extends StatelessWidget {
       ],
     ),
   );
+}
+
+/// The end of a scrolling bookcase. Empty shelves fill what is left of the
+/// screen, so that the base always stands at the bottom.
+class SliverBookcaseEnd extends StatelessWidget {
+  const SliverBookcaseEnd({super.key, required this.bottom, this.deck});
+
+  /// Free space below the base.
+  final double bottom;
+
+  /// Where the props on the empty shelves come from. Without it they are bare.
+  final PropDeck? deck;
+
+  @override
+  Widget build(BuildContext context) => SliverFillRemaining(
+    hasScrollBody: false,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(child: ShelfFiller(deck: deck)),
+        const BookcaseBase(),
+        SizedBox(height: bottom),
+      ],
+    ),
+  );
+}
+
+/// Extends the bookcase with styled shelves when its contents are shorter than
+/// the screen.
+class ShelfFiller extends StatelessWidget {
+  const ShelfFiller({super.key, this.deck});
+
+  final PropDeck? deck;
+
+  @override
+  Widget build(BuildContext context) => RepaintBoundary(
+    child: CustomPaint(
+      painter: _FillerPainter(
+        Wood.of(context),
+        MediaQuery.devicePixelRatioOf(context),
+        deck,
+      ),
+    ),
+  );
+}
+
+class _FillerPainter extends CustomPainter {
+  _FillerPainter(this.wood, this.pixelRatio, this.deck);
+
+  final Wood wood;
+  final double pixelRatio;
+
+  final PropDeck? deck;
+
+  // the shelves above decide which props are left, and rebuild rarely
+  @override
+  bool shouldRepaint(_FillerPainter old) => true;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final props = deck == null ? null : PropDeck.after(deck!);
+    final count = math.max(1, (size.height / 190).round());
+    final height = size.height / count;
+    for (var i = 0; i < count; i++) {
+      canvas.save();
+      canvas.translate(0, height * i);
+      _BayPainter(
+        wood,
+        71 + i * 9,
+        height >= 80,
+        false,
+      ).paint(canvas, Size(size.width, height));
+      if (props != null) {
+        paintProps(
+          canvas,
+          props.dealShelf(
+            shelfSpace(size.width),
+            room: height - _board - _ledge - 12,
+          ),
+          left: _post + 8,
+          floor: height - _ledge,
+          pixelRatio: pixelRatio,
+        );
+      }
+      canvas.restore();
+    }
+  }
 }
 
 void paintGrain(
@@ -565,6 +715,7 @@ class _BayPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
     final w = size.width, h = size.height;
     final wall = Rect.fromLTRB(_post, 0, w - _post, h);
     paintWall(canvas, wall, wood);
@@ -988,19 +1139,36 @@ class ShelfRowView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Row(
-    mainAxisAlignment: row.length == 1
-        ? MainAxisAlignment.start
-        : MainAxisAlignment.spaceBetween,
     crossAxisAlignment: CrossAxisAlignment.end,
     children: [
-      for (final group in row)
+      for (final (i, group) in row.indexed) ...[
+        if (i > 0) const SizedBox(width: _gap),
+        if (_loose(i)) _air(i),
         Row(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [for (final piece in group) _piece(piece)],
         ),
+        if (_loose(i) && !_loose(i + 1)) _air(i + 1),
+      ],
     ],
   );
+
+  /// Whether the group at [i] is a prop at either end of the shelf, with free
+  /// space around it. Books and the props between them stand close together.
+  bool _loose(int i) {
+    bool prop(List<ShelfPiece> group) => group.first is DecorPiece;
+    return i < row.length &&
+        (row.take(i + 1).every(prop) || row.skip(i).every(prop));
+  }
+
+  Widget _air(int i) =>
+      Spacer(flex: _unevenly(row[math.min(i, row.length - 1)].first, i));
+
+  static int _unevenly(ShelfPiece piece, int i) => switch (piece) {
+    DecorPiece(:final kind) => 1 + (kind.index * 5 + i * 3) % 4,
+    _ => 2,
+  };
 
   Widget _piece(ShelfPiece piece) => switch (piece) {
     FacePiece(:final book, :final width) => FaceBook(
@@ -1034,7 +1202,7 @@ class ShelfRowView extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          DecorView(top),
+          if (top != null) DecorView(top),
           for (final (i, book) in books.indexed)
             Padding(
               padding: EdgeInsets.only(left: i.isEven ? 6 : 0),
@@ -1052,6 +1220,14 @@ class ShelfRowView extends StatelessWidget {
     DecorPiece(:final kind) => DecorView(kind),
   };
 }
+
+/// The props of a [shelf] as children of a row.
+List<Widget> standing(List<(Decor, double)> shelf) => [
+  for (final (i, (kind, x)) in shelf.indexed) ...[
+    SizedBox(width: i == 0 ? x : x - shelf[i - 1].$2 - shelf[i - 1].$1.width),
+    DecorView(kind),
+  ],
+];
 
 /// Shared tap, long-press, right-click and screen-reader behaviour.
 class _BookButton extends StatelessWidget {
@@ -1515,20 +1691,24 @@ class NowReading extends StatelessWidget {
     required this.cover,
     required this.width,
     required this.onOpen,
+    this.props = const [],
   });
+
+  /// Width of the book and its note.
+  static double widthOn(double shelf) => math.min(shelf, 400);
 
   final Book book;
   final File cover;
   final double width;
+  final List<(Decor, double)> props;
   final OnBook onOpen;
 
   @override
   Widget build(BuildContext context) => Row(
     crossAxisAlignment: CrossAxisAlignment.end,
-    mainAxisAlignment: MainAxisAlignment.spaceBetween,
     children: [
       SizedBox(
-        width: math.min(width, 400),
+        width: widthOn(width),
         child: Semantics(
           container: true,
           button: true,
@@ -1605,8 +1785,7 @@ class NowReading extends StatelessWidget {
           ),
         ),
       ),
-      for (final (i, kind) in ShelfLook.reading.decor.indexed)
-        if (width > 500 + i * 110) DecorView(kind),
+      ...standing(props),
     ],
   );
 }

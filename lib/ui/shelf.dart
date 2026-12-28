@@ -389,22 +389,32 @@ class _ShelfScreenState extends State<ShelfScreen> {
                 padding: const EdgeInsets.symmetric(horizontal: 10),
                 child: LayoutBuilder(
                   builder: (context, constraints) {
+                    final deck = PropDeck();
                     final items = _bookcase(
+                      deck,
                       shelfSpace(constraints.maxWidth),
                       MediaQuery.textScalerOf(context).scale(16) / 16,
                     );
-                    return ListView.builder(
-                      padding: EdgeInsets.only(
-                        bottom:
-                            MediaQuery.paddingOf(context).bottom +
-                            (books?.isEmpty == true ? 16 : 84),
-                      ),
-                      itemCount: items.length,
-                      itemBuilder: (context, index) =>
-                          MediaQuery.withClampedTextScaling(
-                            maxScaleFactor: _maxScale,
-                            child: items[index](),
+                    final bottomPadding =
+                        MediaQuery.paddingOf(context).bottom +
+                        (books?.isEmpty == true ? 16 : 84);
+                    return CustomScrollView(
+                      slivers: [
+                        SliverList(
+                          delegate: SliverChildBuilderDelegate(
+                            (context, index) =>
+                                MediaQuery.withClampedTextScaling(
+                                  maxScaleFactor: _maxScale,
+                                  child: items[index](),
+                                ),
+                            childCount: items.length,
                           ),
+                        ),
+                        SliverBookcaseEnd(
+                          bottom: bottomPadding,
+                          deck: books == null ? null : deck,
+                        ),
+                      ],
                     );
                   },
                 ),
@@ -420,12 +430,16 @@ class _ShelfScreenState extends State<ShelfScreen> {
   static const _maxScale = 2.0;
 
   /// The bookcase from top to bottom. Each part is built only when scrolled to.
-  List<Widget Function()> _bookcase(double width, double textScale) {
+  List<Widget Function()> _bookcase(
+    PropDeck deck,
+    double width,
+    double textScale,
+  ) {
     final books = _books, folders = _folders;
     final scale = textScale.clamp(1.0, _maxScale);
     final shelfHeight = 214 * (1 + (scale - 1) * 0.6);
     final items = <Widget Function()>[
-      () => const BookcaseCrown(title: 'My Bookish World'),
+      () => const BookcaseCrown(title: 'My Reading Nook'),
       () => ShelfBay(board: false, seed: 5, child: _tools()),
     ];
     if (books == null || folders == null) {
@@ -441,18 +455,15 @@ class _ShelfScreenState extends State<ShelfScreen> {
     } else if (books.isEmpty) {
       items.add(() => ShelfBay(seed: 11, child: _invitation()));
       if (_search.isEmpty) {
-        for (final (i, decor) in _emptyShelves.indexed) {
+        for (var i = 0; i < 2; i++) {
+          final shelf = deck.dealShelf(width);
           items.add(
             () => ShelfBay(
               seed: 30 + i * 9,
               minHeight: 150,
               child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                 crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  for (final kind in decor.take(width < 300 ? 2 : 3))
-                    DecorView(kind),
-                ],
+                children: standing(shelf),
               ),
             ),
           );
@@ -468,6 +479,10 @@ class _ShelfScreenState extends State<ShelfScreen> {
                 )
           : null;
       if (recent != null) {
+        final props = deck.dealShelf(
+          width - NowReading.widthOn(width),
+          most: 1 + deck.random.nextInt(4),
+        );
         items.add(
           () => ShelfBay(
             seed: 17,
@@ -478,6 +493,7 @@ class _ShelfScreenState extends State<ShelfScreen> {
               cover: _library.coverOf(recent),
               width: width,
               onOpen: _open,
+              props: props,
             ),
           ),
         );
@@ -486,7 +502,7 @@ class _ShelfScreenState extends State<ShelfScreen> {
         final own = books.where((book) => book.folderId == folder.id).toList();
         if (own.isEmpty) continue;
         final look = ShelfLook.of(folder.id);
-        final rows = arrangeShelves(own, width, look, scale: scale);
+        final rows = arrangeShelves(own, width, look, deck, scale: scale);
         for (final (i, row) in rows.indexed) {
           items.add(
             () => ShelfBay(
@@ -512,14 +528,8 @@ class _ShelfScreenState extends State<ShelfScreen> {
         }
       }
     }
-    items.add(() => const BookcaseBase());
     return items;
   }
-
-  static const _emptyShelves = [
-    [Decor.pearls, Decor.gingerCat, Decor.lamp],
-    [Decor.press, Decor.cottage, Decor.dog],
-  ];
 
   Widget _tools() {
     final wood = Wood.of(context);

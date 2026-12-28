@@ -7,6 +7,7 @@ import 'package:book_shelf/data/app_lock.dart';
 import 'package:book_shelf/data/library.dart';
 import 'package:book_shelf/data/store.dart';
 import 'package:book_shelf/main.dart';
+import 'package:book_shelf/ui/bookcase.dart';
 import 'package:book_shelf/ui/lock_screen.dart';
 import 'package:book_shelf/ui/reader.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -295,6 +296,24 @@ void main() {
     await phone.tap(find.textContaining('phone’s lock'));
     expect(find.byType(LockScreen), findsNothing);
     expect(find.byType(ReaderScreen), findsOneWidget);
+  });
+
+  testWidgets('the settings bookcase fills a tablet and scrolls on a phone', (
+    t,
+  ) async {
+    final phone = _Phone(t);
+    await phone.start([], size: const Size(876, 1400));
+    await phone.tap(find.byIcon(Icons.settings_rounded));
+    final base = t.getRect(find.byType(BookcaseBase));
+    expect(base.bottom, 1384);
+    expect(base.width, 856);
+    expect(t.getRect(find.byType(ShelfFiller)).bottom, base.top);
+
+    t.view.physicalSize = const Size(320, 600);
+    await phone.settle();
+    await phone.scrollTo(find.byType(BookcaseBase));
+    expect(t.getSize(find.byType(ShelfFiller)).height, 0);
+    expect(t.takeException(), isNull);
   });
 
   testWidgets('settings turn the lock on and off', (t) async {

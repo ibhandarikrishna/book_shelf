@@ -7,6 +7,7 @@ import 'package:book_shelf/data/library.dart';
 import 'package:book_shelf/data/store.dart';
 import 'package:book_shelf/ui/bookcase.dart';
 import 'package:book_shelf/ui/shelf.dart';
+import 'package:book_shelf/ui/shelf_decor.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -34,6 +35,10 @@ void main() {
   }
 
   testWidgets('shows a welcoming empty library state', (tester) async {
+    tester.view
+      ..physicalSize = const Size(876, 1400)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     final setup = await tester.runAsync(
       () async => (
         folder: await Directory.systemTemp.createTemp('book_shelf_test'),
@@ -68,11 +73,21 @@ void main() {
     expect(find.text('Your shelves are waiting'), findsOneWidget);
     expect(find.text('Add books to a shelf'), findsOneWidget);
     expect(find.text('A shelf of your own'), findsNothing);
+    expect(tester.getSize(find.byType(ShelfFiller)).height, greaterThan(0));
+    expect(
+      tester.getSize(find.byType(ShelfFiller)).width,
+      tester.getSize(find.byType(BookcaseBase)).width,
+    );
+    expect(tester.getBottomLeft(find.byType(BookcaseBase)).dy, 1384);
   });
 
   testWidgets('shows imported books on responsive bookshelf rows', (
     tester,
   ) async {
+    tester.view
+      ..physicalSize = const Size(876, 1400)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     final setup = await tester.runAsync(
       () async => (
         folder: await Directory.systemTemp.createTemp('book_shelf_test'),
@@ -116,6 +131,12 @@ void main() {
     expect(find.text('Unsorted'), findsOneWidget);
     expect(find.text('The Little Prince'), findsOneWidget);
     expect(find.text('96 pages'), findsOneWidget);
+    expect(tester.getSize(find.byType(ShelfFiller)).height, greaterThan(0));
+    expect(
+      tester.getSize(find.byType(ShelfFiller)).width,
+      tester.getSize(find.byType(BookcaseBase)).width,
+    );
+    expect(tester.getBottomLeft(find.byType(BookcaseBase)).dy, 1316);
   });
 
   testWidgets('shows books under their own folder categories', (tester) async {
@@ -183,8 +204,9 @@ void main() {
   });
 
   test('arranges every book once, in order, within the shelf width', () {
+    final counts = <int>{};
     for (final count in [1, 2, 5, 6, 40]) {
-      final books = [
+      List<Book> booksIn(int folder) => [
         for (var id = 1; id <= count; id++)
           Book({
             'id': id,
@@ -197,16 +219,18 @@ void main() {
             'audio_sentence': 0,
             'speed': 1,
             'added': 0,
-            'folder_id': 1,
+            'folder_id': folder,
           }),
       ];
       for (final width in [100.0, 272.0, 344.0, 852.0]) {
         for (final scale in [1.0, 1.5, 2.0]) {
           for (var folder = 1; folder <= 6; folder++) {
+            final books = booksIn(folder);
             final rows = arrangeShelves(
               books,
               width,
               ShelfLook.of(folder),
+              PropDeck(seed: folder),
               scale: scale,
             );
             final shown = [
@@ -221,6 +245,20 @@ void main() {
             final reason = '$count books, width $width, scale $scale';
             expect(shown, books.map((book) => book.id), reason: reason);
             for (final row in rows) {
+              final props = [
+                for (final piece in row.expand((group) => group))
+                  ...switch (piece) {
+                    StackPiece(:final top) => [?top],
+                    DecorPiece(:final kind) => [kind],
+                    _ => <Decor>[],
+                  },
+              ];
+              expect(props.toSet(), hasLength(props.length), reason: reason);
+              expect(props.length, lessThanOrEqualTo(4), reason: reason);
+              if (width > 800 && scale == 1) {
+                expect(props, isNotEmpty, reason: reason);
+                counts.add(props.length);
+              }
               final used = row
                   .expand((group) => group)
                   .fold(0.0, (sum, piece) => sum + piece.width);
@@ -230,6 +268,77 @@ void main() {
         }
       }
     }
+    expect(counts, {1, 2, 3, 4});
+  });
+
+  test('empty shelves hold four or five props that never crowd', () {
+    final counts = <int>{};
+    for (var seed = 0; seed < 60; seed++) {
+      for (final width in [100.0, 322.0, 828.0]) {
+        final shelf = PropDeck(seed: seed).dealShelf(width);
+        var end = 0.0;
+        for (final (kind, x) in shelf) {
+          expect(x - end, greaterThanOrEqualTo(21.9));
+          end = x + kind.width;
+        }
+        expect(end, lessThanOrEqualTo(width - 21.9));
+        expect(shelf, isNotEmpty);
+        if (width == 828) counts.add(shelf.length);
+      }
+    }
+    expect(counts, {4, 5});
+    expect(PropDeck(seed: 1).dealShelf(40), isEmpty);
+  });
+
+  test('a screen repeats no prop, and puts them in different places', () {
+    final books = [
+      for (var id = 1; id <= 5; id++)
+        Book({
+          'id': id,
+          'title': 'Book $id',
+          'file': '',
+          'cover': '',
+          'pages': 200,
+          'last_page': 1,
+          'audio_page': 1,
+          'audio_sentence': 0,
+          'speed': 1,
+          'added': 0,
+          'folder_id': 1,
+        }),
+    ];
+    final places = <String>{};
+    for (var seed = 0; seed < 60; seed++) {
+      final deck = PropDeck(seed: seed);
+      final shown = <Decor>[];
+      for (var folder = 1; folder <= 3; folder++) {
+        for (final row in arrangeShelves(
+          books,
+          828,
+          ShelfLook.of(folder),
+          deck,
+        )) {
+          for (final (i, group) in row.indexed) {
+            if (group.first case DecorPiece(:final kind)) {
+              shown.add(kind);
+              places.add(
+                i == 0
+                    ? 'start'
+                    : i == row.length - 1
+                    ? 'end'
+                    : 'middle',
+              );
+            }
+          }
+        }
+      }
+      final rest = PropDeck.after(deck);
+      for (var i = 0; i < 2; i++) {
+        shown.addAll(rest.dealShelf(828).map((prop) => prop.$1));
+      }
+      expect(shown.toSet(), hasLength(shown.length), reason: 'seed $seed');
+    }
+    expect(places, {'start', 'middle', 'end'});
   });
 
   testWidgets('spine books and the category list lead to book options', (

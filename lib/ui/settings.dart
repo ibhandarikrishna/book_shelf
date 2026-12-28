@@ -12,6 +12,7 @@ import '../data/library.dart';
 import '../data/store.dart';
 import 'bookcase.dart';
 import 'dialogs.dart';
+import 'shelf_decor.dart';
 import 'voice_downloads.dart';
 import 'woodwork.dart';
 
@@ -260,68 +261,77 @@ class _SettingsScreenState extends State<SettingsScreen> {
         bottom: false,
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 680),
+            constraints: const BoxConstraints(maxWidth: 900),
             child: AbsorbPointer(
               absorbing: _busy != null,
-              child: ListView(
-                padding: EdgeInsets.fromLTRB(
-                  10,
-                  14,
-                  10,
-                  MediaQuery.paddingOf(context).bottom + 20,
-                ),
-                children: [
-                  if (_busy case final busy?)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 14),
-                      child: Paper(
-                        padding: const EdgeInsets.all(16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('$busy…'),
-                            const SizedBox(height: 8),
-                            const LinearProgressIndicator(),
-                          ],
-                        ),
-                      ),
+              child: CustomScrollView(
+                slivers: [
+                  SliverPadding(
+                    padding: const EdgeInsets.fromLTRB(10, 14, 10, 0),
+                    sliver: SliverList.list(
+                      children: [
+                        if (_busy case final busy?)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 14),
+                            child: Paper(
+                              padding: const EdgeInsets.all(16),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text('$busy…'),
+                                  const SizedBox(height: 8),
+                                  const LinearProgressIndicator(),
+                                ],
+                              ),
+                            ),
+                          ),
+                        _shelf('Categories', 1, [
+                          for (final folder in _folders) _folderTile(folder),
+                          ListTile(
+                            leading: const Icon(
+                              Icons.create_new_folder_outlined,
+                            ),
+                            title: const Text('Create a category'),
+                            onTap: _addFolder,
+                          ),
+                        ]),
+                        _shelf('Voices', 6, [
+                          for (final pack in VoicePack.values)
+                            VoicePackTile(voices: widget.voices, pack: pack),
+                          const VoiceLicenceTile(),
+                        ]),
+                        _shelf('App lock', 5, [_lockTiles()]),
+                        _shelf('Backup', 2, [
+                          ListTile(
+                            leading: const Icon(Icons.save_alt_rounded),
+                            title: const Text('Save a backup'),
+                            subtitle: const Text(
+                              'One file with your books, notes, bookmarks and '
+                              'places. You choose where it goes. The app password '
+                              'does not protect it.',
+                            ),
+                            onTap: _save,
+                          ),
+                          ListTile(
+                            leading: const Icon(Icons.restore_rounded),
+                            title: const Text('Restore a backup'),
+                            subtitle: const Text(
+                              'Adds back what is missing. Nothing on your shelf is '
+                              'removed.',
+                            ),
+                            onTap: _restore,
+                          ),
+                        ]),
+                      ],
                     ),
-                  _shelf('Categories', 1, [
-                    for (final folder in _folders) _folderTile(folder),
-                    ListTile(
-                      leading: const Icon(Icons.create_new_folder_outlined),
-                      title: const Text('Create a category'),
-                      onTap: _addFolder,
+                  ),
+                  SliverPadding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    sliver: SliverBookcaseEnd(
+                      bottom: MediaQuery.paddingOf(context).bottom + 16,
+                      deck: PropDeck(screen: 1),
                     ),
-                  ]),
-                  _shelf('Voices', 6, [
-                    for (final pack in VoicePack.values)
-                      VoicePackTile(voices: widget.voices, pack: pack),
-                    const VoiceLicenceTile(),
-                  ]),
-                  _shelf('App lock', 5, [_lockTiles()]),
-                  _shelf('Backup', 2, [
-                    ListTile(
-                      leading: const Icon(Icons.save_alt_rounded),
-                      title: const Text('Save a backup'),
-                      subtitle: const Text(
-                        'One file with your books, notes, bookmarks and '
-                        'places. You choose where it goes. The app password '
-                        'does not protect it.',
-                      ),
-                      onTap: _save,
-                    ),
-                    ListTile(
-                      leading: const Icon(Icons.restore_rounded),
-                      title: const Text('Restore a backup'),
-                      subtitle: const Text(
-                        'Adds back what is missing. Nothing on your shelf is '
-                        'removed.',
-                      ),
-                      onTap: _restore,
-                    ),
-                  ]),
-                  const BookcaseBase(),
+                  ),
                 ],
               ),
             ),
