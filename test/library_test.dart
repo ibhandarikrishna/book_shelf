@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:archive/archive_io.dart';
 import 'package:book_shelf/data/backup.dart';
@@ -141,7 +142,79 @@ void main() {
     expect(names, ['a/p3.jpg', 'p1.jpg', 'P2.jpg', 'p10.jpg']);
   });
 
+  test('the cover can be a page, a picture, or the original again', () async {
+    final library = await newLibrary();
+    await add(library, 'printed.pdf');
+    Future<Book> book() async => (await library.store.books()).single;
+    final original = library.coverOf(await book());
+    final first = await original.readAsBytes();
+    final open = await library.open(await book(), () async => null);
+    addTearDown(open.close);
+
+    await library.usePageAsCover(await book(), open, 3);
+    final page = library.coverOf(await book());
+    expect(await page.readAsBytes(), isNot(first));
+    expect(original.existsSync(), isFalse);
+
+    // a tall and wide picture is made small, and the picked file stays
+    final recorder = ui.PictureRecorder();
+    ui.Canvas(recorder).drawColor(const ui.Color(0xFF336699), ui.BlendMode.src);
+    final large = await recorder.endRecording().toImage(2400, 1200);
+    final bytes = await large.toByteData(format: ui.ImageByteFormat.png);
+    final picked = File('${library.folder.parent.path}/photo.png');
+    await picked.writeAsBytes(bytes!.buffer.asUint8List());
+    await library.usePictureAsCover(await book(), picked);
+    final photo = library.coverOf(await book());
+    final codec = await ui.instantiateImageCodec(await photo.readAsBytes());
+    final image = (await codec.getNextFrame()).image;
+    expect((image.width, image.height), (1440, 720));
+    expect(picked.existsSync(), isTrue);
+
+    // something that is no picture changes nothing
+    await expectLater(
+      library.usePictureAsCover(await book(), File('test/fixtures/scan.pdf')),
+      throwsException,
+    );
+    expect(library.coverOf(await book()).path, photo.path);
+    expect(photo.existsSync(), isTrue);
+
+    await library.usePageAsCover(await book(), open, open.coverPage);
+    expect(await library.coverOf(await book()).readAsBytes(), first);
+    // only the book and its one cover are left
+    expect(library.folder.listSync(), hasLength(2));
+  });
+
   group('backup', () {
+    test('keeps the own order of categories and books', () async {
+      final from = await newLibrary();
+      final fiction = await from.store.createFolder('Fiction');
+      final study = await from.store.createFolder('Study');
+      await add(from, 'printed.pdf', folder: fiction);
+      await add(from, 'links.pdf', folder: study);
+      await add(from, 'outline.pdf', folder: study);
+      final ids = {
+        for (final book in await from.store.books()) book.title: book.id,
+      };
+      await from.store.arrangeBooks([ids['outline']!, ids['links']!]);
+      await from.store.arrangeFolders([study, Store.unsorted, fiction]);
+      final file = File('${from.folder.path}/backup.zip');
+      await writeBackup(from, file);
+
+      final to = await newLibrary();
+      expect(await restoreBackup(to, file), 3);
+      expect(
+        [for (final folder in await to.store.folders()) folder.name],
+        ['Unsorted', 'Study', 'Fiction'],
+      );
+      expect(
+        [
+          for (final book in await to.store.books(sort: ShelfSort.manual))
+            book.title,
+        ],
+        ['outline', 'links', 'printed'],
+      );
+    });
+
     test('restores books, folders, notes and position elsewhere', () async {
       final from = await newLibrary(), to = await newLibrary();
       final study = await from.store.createFolder('Study');

@@ -103,7 +103,15 @@ class Chapter {
   final ChapterSource source;
 }
 
-enum ShelfSort { recent, title, added }
+enum ShelfSort {
+  recent('Recently read'),
+  title('Title'),
+  added('Date added'),
+  manual('My order');
+
+  const ShelfSort(this.label);
+  final String label;
+}
 
 /// All saved data. Listeners are told whenever something they may show changes.
 class Store extends ChangeNotifier {
@@ -115,14 +123,14 @@ class Store extends ChangeNotifier {
     final db = await (factory ?? databaseFactory).openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: 3,
+        version: 4,
         onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
         onCreate: (db, _) async {
           const owner =
               'book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE';
           await db.execute(
             'CREATE TABLE folders(id INTEGER PRIMARY KEY, name TEXT NOT NULL, '
-            'added INTEGER NOT NULL)',
+            'added INTEGER NOT NULL, position INTEGER NOT NULL DEFAULT 0)',
           );
           await db.insert('folders', {
             'id': 1,
@@ -139,7 +147,8 @@ class Store extends ChangeNotifier {
                 'speed REAL NOT NULL DEFAULT 1, added INTEGER NOT NULL, '
                 'opened INTEGER, '
                 "kind TEXT NOT NULL DEFAULT 'pdf', "
-                "direction TEXT NOT NULL DEFAULT 'ltr', digest TEXT)",
+                "direction TEXT NOT NULL DEFAULT 'ltr', digest TEXT, "
+                'position INTEGER NOT NULL DEFAULT 0)',
             'CREATE TABLE bookmarks(id INTEGER PRIMARY KEY, $owner, '
                 'page INTEGER NOT NULL, created INTEGER NOT NULL, '
                 'UNIQUE(book_id, page))',
@@ -180,6 +189,26 @@ class Store extends ChangeNotifier {
               await db.execute('ALTER TABLE books ADD COLUMN $column');
             }
           }
+          if (oldVersion < 4) {
+            // the reader's own order starts as the order they see today
+            for (final (table, order) in [
+              ('folders', 'id'),
+              ('books', _orderOf(ShelfSort.recent)),
+            ]) {
+              await db.execute(
+                'ALTER TABLE $table ADD COLUMN position INTEGER NOT NULL '
+                'DEFAULT 0',
+              );
+              final rows = await db.query(
+                table,
+                columns: ['id'],
+                orderBy: order,
+              );
+              await _number(db, table, [
+                for (final row in rows) row['id']! as int,
+              ]);
+            }
+          }
         },
       ),
     );
@@ -190,10 +219,59 @@ class Store extends ChangeNotifier {
 
   int get _now => DateTime.now().millisecondsSinceEpoch;
 
+  /// Categories in the reader's own order.
   Future<List<ShelfFolder>> folders() async => [
-    for (final row in await _db.query('folders', orderBy: 'id'))
+    for (final row in await _db.query('folders', orderBy: 'position, id'))
       ShelfFolder.fromRow(row),
   ];
+
+  static Future<void> _number(
+    DatabaseExecutor db,
+    String table,
+    List<int> ids,
+  ) async {
+    final batch = db.batch();
+    for (final (i, id) in ids.indexed) {
+      batch.update(
+        table,
+        {'position': i + 1},
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+    }
+    await batch.commit(noResult: true);
+  }
+
+  /// The place after everything in [table].
+  static Future<int> _last(DatabaseExecutor db, String table) async =>
+      ((await db.rawQuery(
+            'SELECT COALESCE(MAX(position), 0) AS last FROM $table',
+          )).single['last']!
+          as int) +
+      1;
+
+  /// Saves the order of all categories.
+  Future<void> arrangeFolders(List<int> ids) async {
+    await _db.transaction((t) => _number(t, 'folders', ids));
+    notifyListeners();
+  }
+
+  /// Saves the order of all books in one category, and shows it.
+  Future<void> arrangeBooks(List<int> ids) async {
+    await _db.transaction((t) => _number(t, 'books', ids));
+    await saveSort(ShelfSort.manual);
+  }
+
+  static const _sortSetting = 'shelf_sort';
+
+  Future<ShelfSort> sort() async =>
+      ShelfSort.values.asNameMap()[await setting(_sortSetting)] ??
+      ShelfSort.recent;
+
+  Future<void> saveSort(ShelfSort sort) async {
+    await saveSetting(_sortSetting, sort.name);
+    notifyListeners();
+  }
 
   Future<int?> _folderNamed(String name) async =>
       (await _db.query(
@@ -210,7 +288,13 @@ class Store extends ChangeNotifier {
     if (trimmed.isEmpty) throw ArgumentError.value(name, 'name');
     final existing = await _folderNamed(trimmed);
     if (existing != null) return existing;
-    final id = await _db.insert('folders', {'name': trimmed, 'added': _now});
+    final id = await _db.transaction(
+      (t) async => t.insert('folders', {
+        'name': trimmed,
+        'added': _now,
+        'position': await _last(t, 'folders'),
+      }),
+    );
     notifyListeners();
     return id;
   }
@@ -231,47 +315,51 @@ class Store extends ChangeNotifier {
   /// The category every book can fall back to. It cannot be removed.
   static const unsorted = 1;
 
-  /// Removes a category. Its books move to [unsorted].
+  /// Removes a category. Its books move to the end of [unsorted].
   Future<void> deleteFolder(int id) async {
     if (id == unsorted) throw ArgumentError.value(id, 'id');
     await _db.transaction((t) async {
-      await t.update(
-        'books',
-        {'folder_id': unsorted},
-        where: 'folder_id = ?',
-        whereArgs: [id],
+      await t.rawUpdate(
+        'UPDATE books SET folder_id = ?, position = position + ? '
+        'WHERE folder_id = ?',
+        [unsorted, await _last(t, 'books'), id],
       );
       await t.delete('folders', where: 'id = ?', whereArgs: [id]);
     });
     notifyListeners();
   }
 
+  /// Puts a book at the end of another category.
   Future<void> moveBook(int bookId, int folderId) async {
-    await _db.update(
-      'books',
-      {'folder_id': folderId},
-      where: 'id = ?',
-      whereArgs: [bookId],
+    await _db.transaction(
+      (t) async => t.update(
+        'books',
+        {'folder_id': folderId, 'position': await _last(t, 'books')},
+        where: 'id = ? AND folder_id != ?',
+        whereArgs: [bookId, folderId],
+      ),
     );
     notifyListeners();
   }
 
   // ---------------------------------------------------------------- books
 
+  static String _orderOf(ShelfSort sort) => switch (sort) {
+    ShelfSort.recent => 'COALESCE(opened, added) DESC, id DESC',
+    ShelfSort.title => 'title COLLATE NOCASE',
+    ShelfSort.added => 'added DESC, id DESC',
+    ShelfSort.manual => 'position, id',
+  };
+
   Future<List<Book>> books({
     ShelfSort sort = ShelfSort.recent,
     String search = '',
   }) async {
-    final order = switch (sort) {
-      ShelfSort.recent => 'COALESCE(opened, added) DESC, id DESC',
-      ShelfSort.title => 'title COLLATE NOCASE',
-      ShelfSort.added => 'added DESC, id DESC',
-    };
     final rows = await _db.query(
       'books',
       where: 'instr(lower(title), lower(?)) > 0',
       whereArgs: [search],
-      orderBy: order,
+      orderBy: _orderOf(sort),
     );
     return rows.map(Book.new).toList();
   }
@@ -299,6 +387,7 @@ class Store extends ChangeNotifier {
         'added': _now,
         'kind': kind.name,
         'digest': digest,
+        'position': await _last(t, 'books'),
       });
       await _insertChapters(t, id, chapters);
       return id;
@@ -318,6 +407,9 @@ class Store extends ChangeNotifier {
 
   Future<void> rename(int id, String title) =>
       _updateBook(id, {'title': title});
+
+  Future<void> saveCover(int id, String cover) =>
+      _updateBook(id, {'cover': cover});
 
   Future<void> markOpened(int id) => _updateBook(id, {'opened': _now});
 
@@ -501,6 +593,7 @@ class Store extends ChangeNotifier {
             for (final MapEntry(:key, :value) in book.entries)
               if (_bookColumns.contains(key)) key: value,
             'folder_id': folderId,
+            'position': await _last(t, 'books'),
           });
       for (final table in into == null ? _bookParts : _bookParts.take(2)) {
         for (final row in parts[table] ?? const <Map<String, Object?>>[]) {

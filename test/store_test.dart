@@ -46,6 +46,37 @@ void main() {
     expect(await store.books(search: 'ZEB'), hasLength(1));
   });
 
+  Future<List<String>> mine() async => [
+    for (final book in await store.books(sort: ShelfSort.manual)) book.title,
+  ];
+
+  test('keeps the reader\'s own order of books and categories', () async {
+    final [a, b, c] = [await add('A'), await add('B'), await add('C')];
+    expect(await mine(), ['A', 'B', 'C']);
+    expect(await store.sort(), ShelfSort.recent);
+    await store.arrangeBooks([c, a, b]);
+    expect(await mine(), ['C', 'A', 'B']);
+    expect(await store.sort(), ShelfSort.manual);
+    await add('D');
+    expect(await mine(), ['C', 'A', 'B', 'D']);
+
+    final fiction = await store.createFolder('Fiction');
+    final study = await store.createFolder('Study');
+    await store.arrangeFolders([study, Store.unsorted, fiction]);
+    await store.createFolder('New');
+    expect(
+      [for (final folder in await store.folders()) folder.name],
+      ['Study', 'Unsorted', 'Fiction', 'New'],
+    );
+
+    // books that change category go to its end, and keep their order
+    await store.moveBook(c, study);
+    await store.moveBook(a, study);
+    await store.arrangeBooks([a, c]);
+    await store.deleteFolder(study);
+    expect(await mine(), ['B', 'D', 'A', 'C']);
+  });
+
   test('bookmarks toggle and notes can be edited', () async {
     final id = await add('A');
     await store.toggleBookmark(id, 9);

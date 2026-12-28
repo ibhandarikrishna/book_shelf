@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:crypto/crypto.dart';
@@ -57,7 +58,6 @@ class Library {
     OpenBook? book;
     try {
       var chapters = const <FoundChapter>[];
-      var coverPage = 1;
       if (isPdf) {
         await original.copy(file);
         final pdf = book = PdfBook(
@@ -71,13 +71,10 @@ class Library {
       } else {
         final pictures = Directory(file);
         await unpackComic(original, format, pictures);
-        final comic = book = await ComicBook.openFolder(pictures);
-        coverPage = comic.coverPage;
+        book = await ComicBook.openFolder(pictures);
       }
-      final image = await book.render(coverPage, 480);
-      final png = await image?.toByteData(format: ui.ImageByteFormat.png);
-      image?.dispose();
-      if (png != null) await cover.writeAsBytes(png.buffer.asUint8List());
+      final image = await book.render(book.coverPage, _coverWidth);
+      if (image != null) await _savePicture(image, cover);
 
       await store.addBook(
         title: p.basenameWithoutExtension(name).replaceAll('_', ' ').trim(),
@@ -96,6 +93,66 @@ class Library {
     } finally {
       await book?.close();
     }
+  }
+
+  static const _coverWidth = 480;
+
+  /// Writes [image] and disposes it.
+  Future<void> _savePicture(ui.Image image, File target) async {
+    try {
+      final png = await image.toByteData(format: ui.ImageByteFormat.png);
+      if (png == null) throw const FormatException('The picture is empty.');
+      await target.writeAsBytes(png.buffer.asUint8List());
+    } finally {
+      image.dispose();
+    }
+  }
+
+  /// Makes a page of [open] the cover of [book].
+  Future<void> usePageAsCover(Book book, OpenBook open, int page) async {
+    final image = await open.render(page, _coverWidth);
+    if (image == null) throw const FormatException('The page has no picture.');
+    await _replaceCover(book, image);
+  }
+
+  /// Makes a copy of [picture] the cover of [book].
+  Future<void> usePictureAsCover(Book book, File picture) async {
+    final codec = await ui.instantiateImageCodecWithSize(
+      await ui.ImmutableBuffer.fromFilePath(picture.path),
+      getTargetSize: (width, height) {
+        final scale = math.min(
+          1.0,
+          math.max(_coverWidth / width, _coverWidth * 1.5 / height),
+        );
+        return ui.TargetImageSize(
+          width: math.max(1, (width * scale).round()),
+          height: math.max(1, (height * scale).round()),
+        );
+      },
+    );
+    final ui.Image image;
+    try {
+      image = (await codec.getNextFrame()).image;
+    } finally {
+      codec.dispose();
+    }
+    await _replaceCover(book, image);
+  }
+
+  /// A new name each time, because pictures are remembered by their name.
+  Future<void> _replaceCover(Book book, ui.Image image) async {
+    final name = '${DateTime.now().microsecondsSinceEpoch}.png';
+    final file = File(p.join(folder.path, name));
+    final String old;
+    try {
+      await _savePicture(image, file);
+      old = (await store.book(book.id)).cover;
+      await store.saveCover(book.id, name);
+    } catch (_) {
+      await _remove(file.path);
+      rethrow;
+    }
+    await _remove(p.join(folder.path, old));
   }
 
   Future<String> _digest(String path) => Isolate.run(

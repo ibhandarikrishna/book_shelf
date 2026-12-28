@@ -141,13 +141,16 @@ Future<bool> deleteFolder(
   ShelfFolder folder,
   int count,
 ) async {
+  final rest = (await store.folders())
+      .firstWhere((folder) => folder.id == Store.unsorted)
+      .name;
+  if (!context.mounted) return false;
   final sure = await confirmDelete(
     context,
     'Delete “${folder.name}”?',
     count == 0
         ? 'This category is empty.'
-        : 'No book is deleted. ${countOfBooks(count)} will move to the first '
-              'category in Settings.',
+        : 'No book is deleted. ${countOfBooks(count)} will move to “$rest”.',
   );
   if (sure) await store.deleteFolder(folder.id);
   return sure;

@@ -228,7 +228,8 @@ class ComicBook extends OpenBook {
   @override
   int get pageCount => _pages.length;
 
-  /// The first page that can be shown, used as the cover.
+  /// The first page that can be shown.
+  @override
   int get coverPage => _pages.indexWhere((page) => page.width > 0) + 1;
 
   @override

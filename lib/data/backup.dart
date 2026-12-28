@@ -93,7 +93,22 @@ Future<int> _merge(
   };
   final present = await store.books();
   var added = 0;
-  for (final row in data['books']!) {
+  // books go to the end of their shelf, so they are added in their old order
+  num place(Map<String, Object?> row) => switch (row['position']) {
+    final num position => position,
+    _ => 0, // made by an older version
+  };
+  final places = {for (final f in data['folders']!) f['id']: place(f)};
+  final books = data['books']!.indexed.toList()
+    ..sort((a, b) {
+      final shelf = (places[a.$2['folder_id']] ?? 0).compareTo(
+        places[b.$2['folder_id']] ?? 0,
+      );
+      if (shelf != 0) return shelf;
+      final book = place(a.$2).compareTo(place(b.$2));
+      return book != 0 ? book : a.$1.compareTo(b.$1);
+    });
+  for (final (_, row) in books) {
     final file = row['file'], cover = row['cover'];
     if (file is! String || cover is! String) throw InvalidBackup();
     final digest = row['digest'];

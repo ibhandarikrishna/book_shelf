@@ -1,7 +1,7 @@
 # Book Shelf: Requirements
 
 **Status:** Build plan steps 1 to 5 are built and tested on an emulator; testing on a real phone with real books is next
-**Date:** 2026-12-25
+**Date:** 2026-12-25, last updated 2026-12-28
 
 ## 1. Goal
 
@@ -21,16 +21,20 @@ Priority: **Must** = first Android release. **Later** = after it.
 
 | ID | Requirement | Priority |
 |---|---|---|
-| S1 | The app opens on a warm bookshelf-style home showing every book by its cover (the PDF's first page) and title, grouped under its folder category | Must |
+| S1 | The app opens on a warm bookshelf-style home showing every book by its cover (the PDF's first page, unless another is chosen) and title, grouped under its folder category | Must |
 | S2 | Add one or more PDFs from device storage | Must |
 | S3 | Imported PDFs are copied into the app, so a book still opens if the original file is moved or deleted | Must |
 | S4 | Each book shows reading progress | Must |
 | S5 | Tapping a book opens it at the last page read | Must |
 | S6 | Rename a book, or remove it after a confirmation | Must |
-| S7 | Sort by recently read, title or date added; search by title | Must |
+| S7 | Sort by recently read, title, date added or the reader's own order, and remember the choice; search by title | Must |
 | S8 | Group books into named folders, such as Fiction or Study. Choose or create a folder when importing PDFs, and move existing books between folders | Must |
 | S9 | Show each folder as its own labeled shelf category, with a subtle distinct accent and warm wood shelf tiers | Must |
 | S10 | Optional app lock with a password; off by default | Must |
+| S11 | Put categories, and the books in each, in the reader's own order by dragging or with up and down buttons | Must |
+| S12 | Choose a book's cover: any page of the book, a picture from the device, or the original cover | Must |
+| S13 | The bookcase fills the whole screen on the home and settings pages, on phones and tablets | Must |
+| S14 | Props decorate the shelves: one to four on a shelf with books and four or five on an empty one, fewer where there is no room. Kinds and places are random and change when the app starts. No prop repeats on a screen until the others that fit have been used | Must |
 
 **Home screen visual direction:** Follow the cozy illustrated bookshelf style in the user's [bookish-world reference](assets/bookish-world-reference.png) and [shelf-styling reference](assets/shelf-styling-reference.png). The library itself must be made from the user's real PDF books, grouped into separate folder/category sections. Each category gets a visible shelf label and books sit on warm wood shelf tiers; use restrained reading-nook accents. The reference images are style guides only: do not show either image as a page background, library backdrop, or oversized empty-state poster. Keep titles, progress, search, sort and add-book actions clear and accessible, with a layout that adapts to phones, tablets and large text. An empty library should show a compact invitation to add PDFs, not a bookshelf poster.
 
@@ -132,6 +136,7 @@ Comic pages are pictures, so audiobook mode is not available for them.
 - **Privacy:** no account, ads or tracking. Books and notes stay on the device.
 - **Speed (targets):** a typical book opens within 2 seconds; page curl runs at 60 frames per second on a mid-range phone; audio starts within 1 second.
 - **Large books:** a 1,000-page PDF works without running out of memory.
+- **Updates:** a new version installs over the old one and keeps all books, notes, covers, order and settings. Nobody has to uninstall.
 - **Accessibility:** works with screen readers and large system text.
 
 ## 4. Not included in the first release
@@ -154,12 +159,14 @@ DRM-protected books, such as most purchased Kindle books, cannot be opened.
 | Natural voices need a fairly fast processor | An old phone may pause between sentences at high speed | Sentences are made ahead of time; test at 4x on the real phone |
 | RAR is a proprietary format | A few old or unusual RAR files cannot be opened | `koni_rar` reads RAR 4 and 5; converting to CBZ is the fallback |
 | Forgotten app-lock password | Reader is locked out, with no account to reset it | The phone's fingerprint, face or PIN also unlocks the app. A phone without any of these gets a warning before the lock is turned on |
+| The key that signs the app is lost, or a different one is used | The installed app cannot be updated without uninstalling it, which deletes its books | Copies of the key on two disks, and one more to be kept elsewhere. Builds on the Mac always use the same key, and stop when it is missing. A backup file from Settings moves the books in an emergency |
 | Page curl on large PDF pages | May stutter | Prepare nearby pages in advance; test early on a real phone |
 
 ## 6. Data stored on the device
 
-- **Folder:** name, shelf accent
-- **Book:** title, file, type, folder, reading direction, cover, page count, last page, last audio position, speed, date added, last opened
+- **Folder:** name, shelf accent, position
+- **Book:** title, file, type, folder, reading direction, cover, page count, last page, last audio position, speed, date added, last opened, position
+- **Settings:** shelf sort order, app lock, voices, page turning
 - **Bookmark:** book, page, name, date
 - **Chapter:** book, title, level, start page, how it was found
 - **Note:** book, page, text, created and edited dates
@@ -176,7 +183,11 @@ DRM-protected books, such as most purchased Kindle books, cannot be opened.
 | Audience | **Personal use, no login** | Installed directly on the phone; no store listing needed |
 | Forgotten app password | **Unlock with the phone's own lock** | Fingerprint, face or PIN. The lock keeps people out of the app; it does not encrypt the books |
 | Covers on the shelf | **A mix of full covers and spines** | About half the books face out; every spine carries a small cover |
-| Backup | **One file, saved where the user chooses** | Holds books, notes, bookmarks and positions. Restoring only adds what is missing |
+| Home screen title | **My Reading Nook** | The app itself is still called Book Shelf |
+| Shelf props | **35 drawings made in code** | Drawn after the two reference images. No image files, so they stay sharp at every size |
+| Own order | **A sort option next to the others** | Moving a book turns it on. New books, and books moved to another category, go to the end |
+| Signing | **One fixed key per place that builds the app** | The Mac and GitHub use different keys today, so an app must be updated from where it came. See the README |
+| Backup | **One file, saved where the user chooses** | Holds books, covers, notes, bookmarks, reading positions and the order. Restoring only adds what is missing |
 | SideBooks features | **Include all five** | Curl or slide, folder categories with distinct shelf accents, reading direction, app lock, comic files |
 
 ## 8. Proposed technology
@@ -217,3 +228,5 @@ Suggested minimum: Android 8.0.
 - For a book without one, chapters can be corrected or added by hand.
 - CBZ, ZIP, CBR and RAR comics open and remember the last page.
 - Folder categories, their shelf accents, reading direction, slide turning and app lock all work.
+- Books and categories stay in the reader's own order after a restart, and a chosen cover stays.
+- Installing a new version over the old one on a real phone keeps every book and note.

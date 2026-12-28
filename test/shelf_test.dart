@@ -403,6 +403,77 @@ void main() {
     expect(find.widgetWithText(ListTile, 'Study'), findsOneWidget);
   });
 
+  test('an update from version 1.0 keeps books, categories and notes', () async {
+    final folder = await Directory.systemTemp.createTemp('book_shelf_test');
+    addTearDown(() => folder.delete(recursive: true));
+    final path = '${folder.path}/library.db';
+    final old = await databaseFactoryFfi.openDatabase(
+      path,
+      options: OpenDatabaseOptions(
+        version: 3,
+        onCreate: (db, _) async {
+          for (final sql in [
+            'CREATE TABLE folders(id INTEGER PRIMARY KEY, name TEXT NOT NULL, '
+                'added INTEGER NOT NULL)',
+            'CREATE TABLE books(id INTEGER PRIMARY KEY, title TEXT NOT NULL, '
+                'file TEXT NOT NULL, cover TEXT NOT NULL, '
+                'folder_id INTEGER NOT NULL DEFAULT 1, '
+                'pages INTEGER NOT NULL, last_page INTEGER NOT NULL DEFAULT 1, '
+                'audio_page INTEGER NOT NULL DEFAULT 1, '
+                'audio_sentence INTEGER NOT NULL DEFAULT 0, '
+                'speed REAL NOT NULL DEFAULT 1, added INTEGER NOT NULL, '
+                'opened INTEGER, '
+                "kind TEXT NOT NULL DEFAULT 'pdf', "
+                "direction TEXT NOT NULL DEFAULT 'ltr', digest TEXT)",
+            'CREATE TABLE notes(id INTEGER PRIMARY KEY, '
+                'book_id INTEGER NOT NULL REFERENCES books(id) '
+                'ON DELETE CASCADE, page INTEGER NOT NULL, text TEXT NOT NULL, '
+                'created INTEGER NOT NULL, edited INTEGER NOT NULL)',
+            'CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)',
+          ]) {
+            await db.execute(sql);
+          }
+        },
+      ),
+    );
+    for (final (i, name) in ['Unsorted', 'Fiction'].indexed) {
+      await old.insert('folders', {'id': i + 1, 'name': name, 'added': 0});
+    }
+    for (final (title, added, opened) in [
+      ('First', 1, null),
+      ('Second', 2, 9),
+      ('Third', 3, null),
+    ]) {
+      await old.insert('books', {
+        'title': title,
+        'file': '$title.pdf',
+        'cover': '$title.png',
+        'folder_id': 2,
+        'pages': 50,
+        'last_page': 7,
+        'added': added,
+        'opened': opened,
+      });
+    }
+    await old.insert('notes', {
+      'book_id': 1,
+      'page': 3,
+      'text': 'Remember this',
+      'created': 0,
+      'edited': 0,
+    });
+    await old.close();
+
+    final store = await Store.open(path, factory: databaseFactoryFfi);
+    addTearDown(store.close);
+    final books = await store.books(sort: ShelfSort.manual);
+    // the reader's own order starts as the order the old version showed
+    expect(books.map((b) => b.title), ['Second', 'Third', 'First']);
+    expect(books.every((b) => b.folderId == 2 && b.lastPage == 7), isTrue);
+    expect((await store.folders()).map((f) => f.name), ['Unsorted', 'Fiction']);
+    expect((await store.notes(1)).single.text, 'Remember this');
+  });
+
   test('upgrades existing books into the Unsorted folder', () async {
     final folder = await Directory.systemTemp.createTemp('book_shelf_test');
     addTearDown(() => folder.delete(recursive: true));

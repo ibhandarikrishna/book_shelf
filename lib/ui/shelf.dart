@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -9,7 +11,9 @@ import '../data/app_lock.dart';
 import '../data/comics.dart';
 import '../data/library.dart';
 import '../data/store.dart';
+import 'arrange.dart';
 import 'bookcase.dart';
+import 'cover_pages.dart';
 import 'dialogs.dart';
 import 'reader.dart';
 import 'settings.dart';
@@ -61,11 +65,13 @@ class _ShelfScreenState extends State<ShelfScreen> {
 
   Future<void> _load() async {
     if (_reading) return;
-    final search = _search, sort = _sort;
+    final search = _search;
+    final sort = await _library.store.sort();
     final books = await _library.store.books(sort: sort, search: search);
     final folders = await _library.store.folders();
-    if (mounted && search == _search && sort == _sort) {
+    if (mounted && search == _search) {
       setState(() {
+        _sort = sort;
         _books = books;
         _folders = folders;
       });
@@ -215,15 +221,26 @@ class _ShelfScreenState extends State<ShelfScreen> {
   Future<void> _menu(Book book) async {
     final choice = await showModalBottomSheet<String>(
       context: context,
+      isScrollControlled: true,
       builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+        child: ListView(
+          shrinkWrap: true,
           children: [
             ListTile(title: Text(book.title, maxLines: 2)),
             ListTile(
               leading: const Icon(Icons.edit),
               title: const Text('Rename'),
               onTap: () => Navigator.pop(context, 'rename'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.image_outlined),
+              title: const Text('Change cover'),
+              onTap: () => Navigator.pop(context, 'cover'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.swap_vert_rounded),
+              title: const Text('Arrange books'),
+              onTap: () => Navigator.pop(context, 'arrange'),
             ),
             ListTile(
               leading: const Icon(Icons.drive_file_move_outline),
@@ -247,6 +264,11 @@ class _ShelfScreenState extends State<ShelfScreen> {
         initial: book.title,
       );
       if (title != null) await _library.store.rename(book.id, title);
+    } else if (choice == 'cover') {
+      await _changeCover(book);
+    } else if (choice == 'arrange') {
+      final folder = _folders?.where((f) => f.id == book.folderId).firstOrNull;
+      if (folder != null) await _arrange(folder);
     } else if (choice == 'move') {
       final folderId = await _chooseFolder(title: 'Move book to');
       if (folderId != null) await _library.store.moveBook(book.id, folderId);
@@ -261,6 +283,78 @@ class _ShelfScreenState extends State<ShelfScreen> {
     }
   }
 
+  /// Opens the books of [folder] to be put in order, or all categories.
+  Future<void> _arrange([ShelfFolder? folder]) => Navigator.push(
+    context,
+    MaterialPageRoute<void>(
+      builder: (_) => ArrangeScreen(library: _library, folder: folder),
+    ),
+  );
+
+  Future<void> _changeCover(Book book) async {
+    if (_busy != null) return;
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      builder: (context) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            const SheetHeading('Change cover'),
+            ListTile(
+              leading: const Icon(Icons.auto_stories_outlined),
+              title: const Text('A page of this book'),
+              onTap: () => Navigator.pop(context, 'page'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined),
+              title: const Text('A picture from this device'),
+              onTap: () => Navigator.pop(context, 'picture'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.restore_rounded),
+              title: const Text('The original cover'),
+              onTap: () => Navigator.pop(context, 'original'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (choice == null || !mounted) return;
+    setState(() => _busy = 'Changing the cover');
+    try {
+      if (choice == 'picture') {
+        final path = (await FilePicker.pickFile(type: FileType.image))?.path;
+        if (path == null) return;
+        await _library.usePictureAsCover(book, File(path));
+      } else {
+        final open = await _library.open(book, () => _password(book.title));
+        try {
+          if (!mounted) return;
+          final page = choice == 'original'
+              ? open.coverPage
+              : await Navigator.push(
+                  context,
+                  MaterialPageRoute<int>(
+                    builder: (_) => CoverPagesScreen(book: open),
+                  ),
+                );
+          if (page == null) return;
+          await _library.usePageAsCover(book, open, page);
+        } finally {
+          await open.close();
+        }
+      }
+    } on PdfPasswordException {
+      if (mounted) _say('The book was not opened. Check the password.');
+    } on Exception {
+      if (mounted) _say('That could not be used as a cover. Try another one.');
+    } finally {
+      if (choice == 'picture') await clearPickedFiles();
+      if (mounted) setState(() => _busy = null);
+    }
+  }
+
   /// Every book in one category as a plain list, with full titles.
   Future<void> _showFolder(ShelfFolder folder) => showModalBottomSheet<void>(
     context: context,
@@ -271,7 +365,9 @@ class _ShelfScreenState extends State<ShelfScreen> {
       builder: (context, _) => FutureBuilder(
         future: (
           _library.store.folders(),
-          _library.store.books(sort: _sort, search: _search),
+          _library.store.sort().then(
+            (sort) => _library.store.books(sort: sort, search: _search),
+          ),
         ).wait,
         builder: (context, snapshot) {
           final data = snapshot.data;
@@ -296,6 +392,14 @@ class _ShelfScreenState extends State<ShelfScreen> {
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
+                        if (books.length > 1)
+                          IconButton(
+                            tooltip: 'Arrange books',
+                            icon: const Icon(Icons.swap_vert_rounded),
+                            onPressed: () => _arrange(
+                              ShelfFolder(id: folder.id, name: name),
+                            ),
+                          ),
                         IconButton(
                           tooltip: 'Rename category',
                           icon: const Icon(Icons.edit_outlined),
@@ -583,20 +687,22 @@ class _ShelfScreenState extends State<ShelfScreen> {
               const SizedBox(width: 8),
               PopupMenuButton<ShelfSort>(
                 tooltip: 'Sort books',
-                initialValue: _sort,
-                onSelected: (sort) {
-                  setState(() => _sort = sort);
-                  _load();
-                },
-                itemBuilder: (_) => const [
+                onSelected: _library.store.saveSort,
+                itemBuilder: (_) => [
+                  for (final sort in ShelfSort.values)
+                    CheckedPopupMenuItem(
+                      value: sort,
+                      checked: sort == _sort,
+                      child: Text(sort.label),
+                    ),
+                  const PopupMenuDivider(),
                   PopupMenuItem(
-                    value: ShelfSort.recent,
-                    child: Text('Recently read'),
-                  ),
-                  PopupMenuItem(value: ShelfSort.title, child: Text('Title')),
-                  PopupMenuItem(
-                    value: ShelfSort.added,
-                    child: Text('Date added'),
+                    onTap: _arrange,
+                    child: const ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.swap_vert_rounded),
+                      title: Text('Arrange shelves'),
+                    ),
                   ),
                 ],
                 child: const PaperNote(

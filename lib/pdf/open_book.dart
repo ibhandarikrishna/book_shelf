@@ -14,6 +14,9 @@ abstract class OpenBook {
 
   int get pageCount;
 
+  /// The page that is the cover, unless the reader chooses another one.
+  int get coverPage => 1;
+
   /// Width divided by height.
   double aspectRatio(int number);
 

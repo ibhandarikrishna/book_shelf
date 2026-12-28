@@ -1,22 +1,48 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
 
-val releaseSigningValues = listOf(
-    System.getenv("ANDROID_KEYSTORE_PATH"),
-    System.getenv("ANDROID_KEYSTORE_PASSWORD"),
-    System.getenv("ANDROID_KEY_ALIAS"),
-    System.getenv("ANDROID_KEY_PASSWORD"),
-)
+// Android only installs an update over the old app, keeping its books, when both
+// are signed with the same key. The key comes from the environment (GitHub) or
+// from android/key.properties (this computer), and is used for every build type.
+val keyProperties = Properties().apply {
+    val file = rootProject.file("key.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
+}
+val signingFromEnvironment = listOf(
+    "ANDROID_KEYSTORE_PATH",
+    "ANDROID_KEYSTORE_PASSWORD",
+    "ANDROID_KEY_ALIAS",
+    "ANDROID_KEY_PASSWORD",
+).map { System.getenv(it) }
+val releaseSigningValues = if (signingFromEnvironment.any { !it.isNullOrBlank() }) {
+    signingFromEnvironment
+} else {
+    listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
+        .map { keyProperties.getProperty(it) }
+}
 require(
     releaseSigningValues.all { it.isNullOrBlank() } ||
         releaseSigningValues.all { !it.isNullOrBlank() },
 ) {
-    "Set all Android release signing environment variables or leave all unset."
+    "Set all four signing values, in the environment or in android/key.properties, or none."
 }
 val hasReleaseSigning = releaseSigningValues.all { !it.isNullOrBlank() }
+if (hasReleaseSigning) {
+    require(file(releaseSigningValues[0]!!).exists()) {
+        "The signing key ${releaseSigningValues[0]} is missing. Connect its drive or restore " +
+            "your backup of it. An app signed with another key cannot update the installed one."
+    }
+} else {
+    logger.warn(
+        "WARNING: No signing key is set, so this app cannot update an installed Book Shelf. " +
+            "See \"Updating without losing books\" in README.md.",
+    )
+}
 
 android {
     namespace = "dev.bookshelf.book_shelf"
@@ -26,10 +52,10 @@ android {
     signingConfigs {
         if (hasReleaseSigning) {
             create("release") {
-                storeFile = file(requireNotNull(System.getenv("ANDROID_KEYSTORE_PATH")))
-                storePassword = requireNotNull(System.getenv("ANDROID_KEYSTORE_PASSWORD"))
-                keyAlias = requireNotNull(System.getenv("ANDROID_KEY_ALIAS"))
-                keyPassword = requireNotNull(System.getenv("ANDROID_KEY_PASSWORD"))
+                storeFile = file(releaseSigningValues[0]!!)
+                storePassword = releaseSigningValues[1]
+                keyAlias = releaseSigningValues[2]
+                keyPassword = releaseSigningValues[3]
             }
         }
     }
@@ -54,6 +80,9 @@ android {
     }
 
     buildTypes {
+        if (hasReleaseSigning) {
+            configureEach { signingConfig = signingConfigs.getByName("release") }
+        }
         release {
             signingConfig = signingConfigs.getByName(
                 if (hasReleaseSigning) "release" else "debug",

@@ -10,6 +10,7 @@ import '../data/app_lock.dart';
 import '../data/backup.dart';
 import '../data/library.dart';
 import '../data/store.dart';
+import 'arrange.dart';
 import 'bookcase.dart';
 import 'dialogs.dart';
 import 'shelf_decor.dart';
@@ -293,6 +294,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             ),
                             title: const Text('Create a category'),
                             onTap: _addFolder,
+                          ),
+                          ListTile(
+                            leading: const Icon(Icons.swap_vert_rounded),
+                            title: const Text('Arrange shelves'),
+                            subtitle: const Text(
+                              'Put categories and books in your own order.',
+                            ),
+                            onTap: () => Navigator.push(
+                              context,
+                              MaterialPageRoute<void>(
+                                builder: (_) =>
+                                    ArrangeScreen(library: widget.library),
+                              ),
+                            ),
                           ),
                         ]),
                         _shelf('Voices', 6, [

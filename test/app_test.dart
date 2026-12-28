@@ -316,6 +316,77 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
+  testWidgets('books and categories can be moved up and down', (t) async {
+    final phone = _Phone(t);
+    await phone.start(['printed.pdf', 'links.pdf', 'outline.pdf']);
+    final store = phone.store;
+    await t.runAsync(() => store.createFolder('Fiction'));
+    await phone.settle();
+    Future<List<String>> order() async => [
+      for (final book in (await t.runAsync(
+        () => store.books(sort: ShelfSort.manual),
+      ))!)
+        book.title,
+    ];
+
+    await phone.tap(find.byTooltip('Sort books'));
+    await phone.tap(find.text('Arrange shelves'));
+    await phone.tap(find.byTooltip('Move Fiction up'));
+    final folders = (await t.runAsync(store.folders))!;
+    expect(folders.map((folder) => folder.name), ['Fiction', 'Unsorted']);
+
+    await phone.tap(find.text('Unsorted'));
+    expect(await order(), ['printed', 'links', 'outline']);
+    await phone.tap(find.byTooltip('Move printed down'));
+    expect(await order(), ['links', 'printed', 'outline']);
+    final up = t.widget<IconButton>(
+      find.ancestor(
+        of: find.byTooltip('Move links up'),
+        matching: find.byType(IconButton),
+      ),
+    );
+    expect(up.onPressed, isNull);
+
+    // dragging works too
+    final handle = find.byIcon(Icons.drag_indicator_rounded).last;
+    final drag = await t.startGesture(t.getCenter(handle));
+    await t.pump(const Duration(milliseconds: 100));
+    for (var i = 0; i < 10; i++) {
+      await drag.moveBy(const Offset(0, -25));
+      await t.pump(const Duration(milliseconds: 50));
+    }
+    await drag.up();
+    await phone.settle();
+    expect(await order(), ['outline', 'links', 'printed']);
+
+    // the shelf shows the new order: the first book faces out
+    await t.pageBack();
+    await phone.settle();
+    await t.pageBack();
+    await phone.settle();
+    expect(
+      t.widget<FaceBook>(find.byType(FaceBook).first).book.title,
+      'outline',
+    );
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('a page can be chosen as the cover', (t) async {
+    final phone = _Phone(t);
+    await phone.start(['printed.pdf']);
+    final before = (await phone.book()).cover;
+    await t.longPress(find.text('printed'), warnIfMissed: false);
+    await phone.settle();
+    await phone.tap(find.text('Change cover'));
+    await phone.tap(find.text('A page of this book'));
+    await phone.settle();
+    await phone.tap(find.text('2'));
+    await phone.settle();
+    expect((await phone.book()).cover, isNot(before));
+    expect(find.text('Changing the cover'), findsNothing);
+    expect(find.byType(FaceBook), findsOneWidget);
+  });
+
   testWidgets('settings turn the lock on and off', (t) async {
     final phone = _Phone(t);
     await phone.start([]);
